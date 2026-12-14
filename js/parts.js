@@ -1,0 +1,276 @@
+// Part library: geometry, section properties, masses and parameters for VEX-style parts.
+// Units: inches in the scene, SI (m, kg, N, Pa) in the engineering maths.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+export const PITCH = 0.5;          // hole spacing, in
+export const IN = 0.0254;          // metres per inch
+
+// Typical material values. VEX aluminium is close to 5052-H32; steel parts are mild steel.
+export const MAT = {
+  alu:   { name: 'Aluminum', E: 70.3e9, G: 25.9e9, yield: 193e6, rho: 2680, t: 0.040, color: 0xc4c9d0 },
+  steel: { name: 'Steel',    E: 200e9,  G: 79.3e9, yield: 250e6, rho: 7850, t: 0.046, color: 0x8d949d },
+};
+// #8-32 screw (0.164 in). Bearing limit is for the hole wall in aluminium (about 1.5x yield).
+export const SCREW = { d: 0.164, E: 200e9, G: 79.3e9, yield: 420e6, bearing: 290e6 };
+
+const fmtIn = v => `${+v.toFixed(2)}"`;
+
+/* ---------- geometry helpers ---------- */
+let holeTex;
+function holeTexture() {
+  if (holeTex) return holeTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 64, 64);
+  const s = 64 * 0.182 / PITCH; g.fillStyle = '#000'; g.fillRect(32 - s / 2, 32 - s / 2, s, s);
+  holeTex = new THREE.CanvasTexture(c);
+  holeTex.wrapS = holeTex.wrapT = THREE.RepeatWrapping; holeTex.anisotropy = 4;
+  return holeTex;
+}
+const COL = new THREE.Color();
+function prep(g, hex) {
+  if (g.index) g = g.toNonIndexed();
+  const n = g.attributes.position.count;
+  if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2).fill(0.02), 2));
+  COL.setHex(hex);
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { col[i * 3] = COL.r; col[i * 3 + 1] = COL.g; col[i * 3 + 2] = COL.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
+  return g;
+}
+const merge = a => { const g = mergeGeometries(a, false); g.computeBoundingBox(); g.computeBoundingSphere(); return g; };
+// Box with hole UVs on the faces whose normal is the thin axis. Holes sit at multiples of 0.5 in x and y, and 0.25 from z=0.
+function box(x0, x1, y0, y1, z0, z1, thin = null) {
+  const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+  g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+  const O = { x: -0.25, y: -0.25, z: 0 };
+  for (let i = 0; i < p.count; i++) {
+    const ax = Math.abs(n.getX(i)) > 0.5 ? 'x' : Math.abs(n.getY(i)) > 0.5 ? 'y' : 'z';
+    if (thin && ax === thin) {
+      const v = { x: p.getX(i), y: p.getY(i), z: p.getZ(i) };
+      const [a, b] = ax === 'x' ? ['y', 'z'] : ax === 'y' ? ['x', 'z'] : ['x', 'y'];
+      uv.setXY(i, (v[a] - O[a]) / PITCH, (v[b] - O[b]) / PITCH);
+    } else uv.setXY(i, 0.02, 0.02);
+  }
+  return g;
+}
+function cylX(r, len, x0, seg = 24, y = 0, z = 0) {
+  const g = new THREE.CylinderGeometry(r, r, len, seg);
+  g.rotateZ(-Math.PI / 2); g.translate(x0 + len / 2, y, z); return g;
+}
+
+/* ---------- section properties (beams run along local x) ---------- */
+export function section(rects) {
+  const R = rects.map(([y0, y1, z0, z1]) => ({ b: (y1 - y0) * IN, h: (z1 - z0) * IN, yc: (y0 + y1) / 2 * IN, zc: (z0 + z1) / 2 * IN }));
+  let A = 0, Sy = 0, Sz = 0;
+  for (const r of R) { const a = r.b * r.h; A += a; Sy += a * r.yc; Sz += a * r.zc; }
+  const yc = Sy / A, zc = Sz / A;
+  let Iy = 0, Iz = 0, J = 0, cy = 0, cz = 0, tmax = 0;
+  for (const r of R) {
+    const a = r.b * r.h;
+    Iz += r.h * r.b ** 3 / 12 + a * (r.yc - yc) ** 2;
+    Iy += r.b * r.h ** 3 / 12 + a * (r.zc - zc) ** 2;
+    const L = Math.max(r.b, r.h), T = Math.min(r.b, r.h);
+    J += L / T < 1.5 ? 0.1406 * L * T ** 3 : L * T ** 3 / 3 * (1 - 0.63 * T / L);
+    tmax = Math.max(tmax, T);
+    cy = Math.max(cy, Math.abs(r.yc - r.b / 2 - yc), Math.abs(r.yc + r.b / 2 - yc));
+    cz = Math.max(cz, Math.abs(r.zc - r.h / 2 - zc), Math.abs(r.zc + r.h / 2 - zc));
+  }
+  return { A, Iy, Iz, J, cy, cz, tmax, yc: yc / IN, zc: zc / IN };
+}
+export function circSection(dIn) {
+  const r = dIn / 2 * IN;
+  return { A: Math.PI * r * r, Iy: Math.PI * r ** 4 / 4, Iz: Math.PI * r ** 4 / 4, J: Math.PI * r ** 4 / 2, cy: r, cz: r, tmax: r, yc: 0, zc: 0 };
+}
+
+/* ---------- part kinds ---------- */
+const matSel = ['mat', 'Material', 'sel', [['alu', 'Aluminum'], ['steel', 'Steel']]];
+const holesNum = ['holes', 'Length (holes)', 'num', 1, 70, 1];
+const lenHoles = p => p.holes * PITCH;
+const beamRects = {
+  channel: p => { const t = MAT[p.mat].t, y0 = -0.25, y1 = y0 + p.across * PITCH; return [[y0, y1, 0, t, 'z'], [y0, y0 + t, 0, 0.5, 'y'], [y1 - t, y1, 0, 0.5, 'y']]; },
+  angle:   p => { const t = MAT[p.mat].t; return [[-0.25, 0.75, 0, t, 'z'], [-0.25, -0.25 + t, 0, 1.0, 'y']]; },
+  bar:     p => { const t = MAT[p.mat].t; return [[-0.25, -0.25 + p.across * PITCH, 0, t, 'z']]; },
+  shaft:   p => [[-p.size / 2, p.size / 2, -p.size / 2, p.size / 2, null]],
+  standoff:() => [[-0.125, 0.125, -0.125, 0.125, null]],
+};
+function beamGeo(kind, p) {
+  const [x0, x1] = beamExtent(kind, p);
+  if (kind === 'standoff') { const g = new THREE.CylinderGeometry(0.144, 0.144, p.len, 6); g.rotateZ(-Math.PI / 2); g.translate(p.len / 2, 0, 0); return merge([prep(g, 0xb9bfc7)]); }
+  const col = kind === 'shaft' ? 0x9aa0a8 : MAT[p.mat].color;
+  return merge(beamRects[kind](p).map(([y0, y1, z0, z1, thin]) => prep(box(x0, x1, y0, y1, z0, z1, thin), col)));
+}
+function beamExtent(kind, p) { return kind === 'shaft' || kind === 'standoff' ? [0, p.len] : [-0.25, lenHoles(p) - 0.25]; }
+function beamMat(kind, p) { return kind === 'shaft' ? MAT.steel : kind === 'standoff' ? MAT.alu : MAT[p.mat]; }
+
+function wheelGeo(p) {
+  const r = p.d / 2, w = p.d >= 4 ? 1.15 : 1.0, out = [];
+  if (p.type === 'omni') {
+    out.push(prep(cylX(r - 0.3, w * 0.7, -w * 0.35, 36), 0x34373d));
+    out.push(prep(cylX(0.45, w + 0.06, -(w + 0.06) / 2, 16), 0x8d949d));
+    const N = Math.max(10, Math.round(2 * Math.PI * r / 0.62));
+    for (let row = 0; row < 2; row++) for (let i = 0; i < N; i++) {
+      const a = (i + row * 0.5) / N * Math.PI * 2, rr = r - 0.17;
+      const g = new THREE.CylinderGeometry(0.17, 0.17, 0.5, 10);
+      g.rotateX(a + Math.PI / 2); g.translate((row ? 1 : -1) * w * 0.24, rr * Math.cos(a), rr * Math.sin(a));
+      out.push(prep(g, 0x1f2023));
+    }
+  } else {
+    out.push(prep(cylX(r, w, -w / 2, 48), 0x1c1d20));
+    out.push(prep(cylX(r - 0.32, w + 0.04, -(w + 0.04) / 2, 36), 0x3a3e45));
+    out.push(prep(cylX(0.45, w + 0.1, -(w + 0.1) / 2, 16), 0x8d949d));
+  }
+  return merge(out);
+}
+const pitchR = t => t / 24 / 2;   // VEX-style gears: 24 diametral pitch (84T = 3.5")
+function gearGeo(p) {
+  const T = p.teeth, R = pitchR(T), ra = R + 1 / 24, rf = R - 1.25 / 24, s = new THREE.Shape();
+  for (let i = 0; i < T; i++) {
+    const a = i / T * Math.PI * 2, d = Math.PI * 2 / T;
+    const pts = [[rf, a], [ra, a + d * 0.25], [ra, a + d * 0.45], [rf, a + d * 0.7]];
+    pts.forEach(([r, t], k) => (i === 0 && k === 0 ? s.moveTo : s.lineTo).call(s, r * Math.cos(t), r * Math.sin(t)));
+  }
+  s.closePath();
+  const h = new THREE.Path(), q = 0.07; h.moveTo(-q, -q); h.lineTo(q, -q); h.lineTo(q, q); h.lineTo(-q, q); h.closePath(); s.holes.push(h);
+  if (T >= 48) for (let k = 0; k < 4; k++) { const c = new THREE.Path(), a = k * Math.PI / 2 + Math.PI / 4, rr = (rf + 0.2) / 2; c.absarc(rr * Math.cos(a), rr * Math.sin(a), Math.min(0.28, rf * 0.22), 0, Math.PI * 2, true); s.holes.push(c); }
+  const g = new THREE.ExtrudeGeometry(s, { depth: 0.25, bevelEnabled: false, curveSegments: 10 });
+  g.translate(0, 0, -0.125); g.rotateY(Math.PI / 2);
+  return merge([prep(g, 0x5b6068)]);
+}
+const CART = { 100: 0xd4202f, 200: 0x2fa34a, 600: 0x1d64d8 };
+function motorGeo(p) {
+  const s = p.watt === 5.5 ? 0.72 : 1;
+  return merge([
+    prep(box(0, 1.1 * s, -0.95 * s, 0.95 * s, -0.65 * s, 1.6 * s), 0x26282c),
+    prep(cylX(0.42 * s, 0.1, 1.1 * s, 28), CART[p.cart] || 0x2fa34a),
+    prep(cylX(0.24, 0.08, -0.08, 20), 0x6b7079),
+    prep(box(0.2 * s, 0.9 * s, -0.4 * s, 0.4 * s, 1.6 * s, 1.75 * s), 0x3a3d42),
+  ]);
+}
+const simpleBox = (dims, col, extra = []) => () => merge([prep(box(...dims), col), ...extra.map(([d, c]) => prep(box(...d), c))]);
+
+const sel = (k, l, o) => [k, l, 'sel', o];
+export const KINDS = {
+  channel: { struct: true, holes: true, cat: 'Structure', label: p => `C-channel 1×${p.across}×1`, size: p => `${p.holes} holes, ${fmtIn(lenHoles(p))}`,
+    fields: [holesNum, sel('across', 'Profile', [[2, '1×2×1'], [3, '1×3×1'], [5, '1×5×1']]), matSel], geo: p => beamGeo('channel', p), sym: p => ({ axis: 0, c: lenHoles(p) / 2 - 0.25 }) },
+  angle:   { struct: true, holes: true, cat: 'Structure', label: () => 'Angle 2×2', size: p => `${p.holes} holes, ${fmtIn(lenHoles(p))}`,
+    fields: [holesNum, matSel], geo: p => beamGeo('angle', p), sym: p => ({ axis: 0, c: lenHoles(p) / 2 - 0.25 }) },
+  bar:     { struct: true, holes: true, cat: 'Structure', label: p => p.across >= 5 ? `Plate ${p.across}×` : `Flat bar ${p.across}×`, size: p => `${p.holes} holes, ${fmtIn(lenHoles(p))}`,
+    fields: [holesNum, ['across', 'Width (holes)', 'num', 1, 30, 1], matSel], geo: p => beamGeo('bar', p), sym: p => ({ axis: 0, c: lenHoles(p) / 2 - 0.25 }) },
+  standoff:{ struct: true, cat: 'Structure', label: () => 'Standoff', size: p => fmtIn(p.len),
+    fields: [['len', 'Length (in)', 'num', 0.25, 6, 0.25]], geo: p => beamGeo('standoff', p), sym: p => ({ axis: 0, c: p.len / 2 }) },
+  shaft:   { struct: true, cat: 'Motion', label: p => p.size >= 0.25 ? 'High-strength shaft 1/4"' : 'Square shaft 1/8"', size: p => fmtIn(p.len),
+    fields: [['len', 'Length (in)', 'num', 0.5, 24, 0.5], sel('size', 'Size', [[0.125, '1/8"'], [0.25, '1/4" high strength']])], geo: p => beamGeo('shaft', p), sym: p => ({ axis: 0, c: p.len / 2 }) },
+  gear:    { cat: 'Motion', label: p => `Gear ${p.teeth}T`, size: p => `${fmtIn(pitchR(p.teeth) * 2)} pitch dia.`,
+    fields: [sel('teeth', 'Teeth', [12, 36, 48, 60, 72, 84].map(t => [t, `${t}T`]))], geo: gearGeo, sym: () => ({ axis: 0, c: 0 }),
+    mass: p => Math.PI * (pitchR(p.teeth) * IN) ** 2 * 0.25 * IN * 1150 * 0.6 + 0.002 },
+  bearing: { cat: 'Motion', label: () => 'Bearing flat', size: () => '3 holes',
+    fields: [], geo: simpleBox([-0.25, 1.25, -0.25, 0.25, 0, 0.125], 0x1b1c1f), sym: () => ({ axis: 0, c: 0.5 }), mass: () => 0.002 },
+  wheel:   { cat: 'Wheels', label: p => `${p.type === 'omni' ? 'Omni' : 'Traction'} wheel ${p.d}"`, size: p => `${p.d}" dia.`,
+    fields: [sel('d', 'Diameter', [[2.75, '2.75"'], [3.25, '3.25"'], [4, '4"']]), sel('type', 'Type', [['omni', 'Omni'], ['traction', 'Traction']])],
+    geo: wheelGeo, sym: () => ({ axis: 0, c: 0 }), mass: p => ({ 2.75: 0.07, 3.25: 0.1, 4: 0.17 }[p.d] || 0.1) * (p.type === 'omni' ? 1 : 0.8) },
+  motor:   { cat: 'Motors', label: p => p.watt === 5.5 ? 'Smart Motor 5.5W' : 'V5 Smart Motor 11W', size: p => `${p.cart} rpm, ${p.role}`,
+    fields: [sel('cart', 'Cartridge', [[100, '100 rpm (red)'], [200, '200 rpm (green)'], [600, '600 rpm (blue)']]), sel('role', 'Job', [['drive', 'Drive'], ['lift', 'Lift / arm'], ['intake', 'Intake'], ['other', 'Other']]), sel('watt', 'Motor', [[11, '11W'], [5.5, '5.5W']])],
+    geo: motorGeo, sym: () => ({ axis: 1, c: 0 }), mass: p => p.watt === 5.5 ? 0.08 : 0.155 },
+  brain:   { cat: 'Electronics', label: () => 'V5 Brain', size: () => '', fields: [], sym: () => ({ axis: 0, c: 0 }), mass: () => 0.29,
+    geo: simpleBox([-2.8, 2.8, 0, 1.2, -2.1, 2.1], 0x2a2c30, [[[-2.2, 2.2, 1.2, 1.22, -1.6, 1.6], 0x0f2b3e], [[-2.81, 2.81, 0.2, 0.5, -2.11, 2.11], 0xc41e2a]]) },
+  battery: { cat: 'Electronics', label: () => 'V5 Battery', size: () => '', fields: [], sym: () => ({ axis: 0, c: 0 }), mass: () => 0.42,
+    geo: simpleBox([-2.7, 2.7, 0, 1.8, -1.2, 1.2], 0x303236, [[[-2.71, 2.71, 0.6, 1.0, -1.21, 1.21], 0xc41e2a]]) },
+  radio:   { cat: 'Electronics', label: () => 'V5 Radio', size: () => '', fields: [], sym: () => ({ axis: 0, c: 0 }), mass: () => 0.05,
+    geo: simpleBox([-1.2, 1.2, 0, 0.6, -0.8, 0.8], 0x2a2c30, [[[-0.3, 0.3, 0.6, 0.62, -0.5, 0.5], 0x3fb86b]]) },
+  cylinder:{ cat: 'Pneumatics', label: () => 'Pneumatic cylinder', size: p => `${p.stroke}" stroke`, fields: [sel('stroke', 'Stroke', [0.5, 1, 2, 3, 4].map(s => [s, `${s}"`]))],
+    geo: p => merge([prep(cylX(0.3, 1.2 + p.stroke, 0, 24), 0xc9ced6), prep(cylX(0.09, p.stroke, 1.2 + p.stroke, 12), 0xe5e7ea)]), sym: () => ({ axis: 1, c: 0 }), mass: p => 0.05 + 0.01 * p.stroke },
+  tank:    { cat: 'Pneumatics', label: () => 'Air tank', size: () => '', fields: [], sym: () => ({ axis: 0, c: 0 }), mass: () => 0.09,
+    geo: () => merge([prep(cylX(0.75, 4.5, -2.25, 28), 0xb8bec6), prep(cylX(0.2, 0.4, 2.25, 12), 0x6b7079)]) },
+};
+for (const k of ['channel', 'angle', 'bar', 'standoff', 'shaft']) {
+  KINDS[k].rects = p => beamRects[k](p);
+  KINDS[k].extent = p => beamExtent(k, p);
+  KINDS[k].material = p => beamMat(k, p);
+  KINDS[k].mass = p => {
+    const s = section(beamRects[k](p)), [x0, x1] = beamExtent(k, p);
+    return s.A * (x1 - x0) * IN * beamMat(k, p).rho * (k === 'standoff' ? 0.75 : KINDS[k].holes ? 0.82 : 1);
+  };
+}
+
+export const LIB = [
+  ['Structure', 'C-channel 1×2×1', 'channel', { across: 2, holes: 25, mat: 'alu' }],
+  ['Structure', 'C-channel 1×3×1', 'channel', { across: 3, holes: 25, mat: 'alu' }],
+  ['Structure', 'C-channel 1×5×1', 'channel', { across: 5, holes: 25, mat: 'alu' }],
+  ['Structure', 'Angle 2×2', 'angle', { holes: 25, mat: 'alu' }],
+  ['Structure', 'Flat bar 1×', 'bar', { across: 1, holes: 25, mat: 'alu' }],
+  ['Structure', 'Flat bar 2×', 'bar', { across: 2, holes: 25, mat: 'alu' }],
+  ['Structure', 'Plate 5×', 'bar', { across: 5, holes: 15, mat: 'alu' }],
+  ['Structure', 'Plate 15×', 'bar', { across: 15, holes: 15, mat: 'alu' }],
+  ['Structure', 'Standoff', 'standoff', { len: 1 }],
+  ['Motion', 'Square shaft 1/8"', 'shaft', { size: 0.125, len: 4 }],
+  ['Motion', 'High-strength shaft 1/4"', 'shaft', { size: 0.25, len: 4 }],
+  ...[12, 36, 48, 60, 72, 84].map(t => ['Motion', `Gear ${t}T`, 'gear', { teeth: t }]),
+  ['Motion', 'Bearing flat', 'bearing', {}],
+  ['Wheels', 'Omni wheel 4"', 'wheel', { d: 4, type: 'omni' }],
+  ['Wheels', 'Omni wheel 3.25"', 'wheel', { d: 3.25, type: 'omni' }],
+  ['Wheels', 'Omni wheel 2.75"', 'wheel', { d: 2.75, type: 'omni' }],
+  ['Wheels', 'Traction wheel 4"', 'wheel', { d: 4, type: 'traction' }],
+  ['Wheels', 'Traction wheel 3.25"', 'wheel', { d: 3.25, type: 'traction' }],
+  ['Motors', 'V5 Smart Motor 11W', 'motor', { watt: 11, cart: 200, role: 'drive' }],
+  ['Motors', 'Smart Motor 5.5W', 'motor', { watt: 5.5, cart: 200, role: 'other' }],
+  ['Electronics', 'V5 Brain', 'brain', {}],
+  ['Electronics', 'V5 Battery', 'battery', {}],
+  ['Electronics', 'V5 Radio', 'radio', {}],
+  ['Pneumatics', 'Pneumatic cylinder', 'cylinder', { stroke: 2 }],
+  ['Pneumatics', 'Air tank', 'tank', {}],
+].map(([cat, name, kind, params]) => ({ cat, name, kind, params }));
+
+/* ---------- instances ---------- */
+const geoCache = new Map();
+export function geometry(kind, params) {
+  const key = kind + JSON.stringify(params);
+  if (!geoCache.has(key)) geoCache.set(key, KINDS[kind].geo(params));
+  return geoCache.get(key);
+}
+export function makeMesh(part) {
+  const K = KINDS[part.kind];
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true, metalness: K.holes || K.struct ? 0.45 : 0.15, roughness: K.struct ? 0.45 : 0.65,
+    side: K.holes ? THREE.DoubleSide : THREE.FrontSide,
+    alphaMap: K.holes ? holeTexture() : null, alphaTest: K.holes ? 0.5 : 0,
+  });
+  const m = new THREE.Mesh(geometry(part.kind, part.params), mat);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+export function partMass(part) {
+  if (part.mass != null && part.mass !== '') return part.mass / 1000;
+  return KINDS[part.kind].mass(part.params);
+}
+export function beamInfo(part) {
+  const K = KINDS[part.kind], p = part.params, mat = K.material(p), sec = section(K.rects(p));
+  const [x0, x1] = K.extent(p);
+  return { x0, x1, sec, mat, t: Math.min(...K.rects(p).map(([y0, y1, z0, z1]) => Math.min(y1 - y0, z1 - z0))) };
+}
+export const label = p => KINDS[p.kind].label(p.params);
+export const sizeText = p => KINDS[p.kind].size(p.params);
+
+// Beams lie flat (flanges up) when added; everything else keeps its own frame.
+export function defaultQuat(kind) {
+  return ['channel', 'angle', 'bar'].includes(kind)
+    ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2).toArray()
+    : [0, 0, 0, 1];
+}
+// Mirror a part across the world plane x = 0, keeping it a proper (unreflected) part.
+export function mirrorPart(part, id) {
+  const sym = KINDS[part.kind].sym(part.params);
+  const R = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion(...part.quat));
+  const M = new THREE.Matrix4().makeScale(-1, 1, 1);
+  const D = new THREE.Matrix4().makeScale(sym.axis === 0 ? -1 : 1, sym.axis === 1 ? -1 : 1, sym.axis === 2 ? -1 : 1);
+  const MR = new THREE.Matrix4().multiplyMatrices(M, R);
+  const R2 = MR.clone().multiply(D);
+  const c = new THREE.Vector3(sym.axis === 0 ? 2 * sym.c : 0, sym.axis === 1 ? 2 * sym.c : 0, sym.axis === 2 ? 2 * sym.c : 0).applyMatrix4(MR);
+  const pos = new THREE.Vector3(-part.pos[0], part.pos[1], part.pos[2]).add(c);
+  const name = /\bL$/.test(part.name) ? part.name.replace(/L$/, 'R') : /\bR$/.test(part.name) ? part.name.replace(/R$/, 'L') : part.name + ' (mirror)';
+  return { ...structuredClone(part), id, name, pos: pos.toArray().map(v => Math.round(v * 1e4) / 1e4), quat: new THREE.Quaternion().setFromRotationMatrix(R2).toArray() };
+}
+export const gearPitchRadius = pitchR;

@@ -3,481 +3,117 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>VEX build lab</title>
-<meta name="claude:search" content="A workspace for VEX robotics teams to brainstorm robot ideas on a board, log subsystem test trials against targets, and plan autonomous routines on a 12 by 12 foot tiled field. Builders tap waypoints, simulate the run against the 15 or 60 second clock, stress-test it with noisy trials, export VEXcode C++ or Python, and log real robot runs. Like an engineering notebook, kanban board and path planner in one.">
+<title>VEX build sim</title>
+<meta name="claude:search" content="A browser-based 3D CAD workspace for designing VEX robots from a library of parts: C-channels, angles, plates, shafts, gears, wheels, motors, electronics and pneumatics. Builders place and snap parts on the half-inch hole grid with move, rotate and joint tools, then run frame stress analysis with a 3D beam solver, check drivetrain friction, traction and arm torque, and get a parts list, cut list and step-by-step build guide. Like Fusion 360 or Blender for robotics.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-<style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141619);--ink:light-dark(#121418,#eceef1);--mute:light-dark(#5b616b,#a3a9b3);--line:light-dark(#dfe2e7,#2c3037);--card:light-dark(#f3f4f6,#1d2024);--red:#d4202f;--blue:#1d64d8;--ok:light-dark(#0f7a3d,#4cc27e);--bad:light-dark(#c01d2b,#ff6b74)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
-.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
-.wrap{max-width:1240px;margin:0 auto}
-h1,h2,h3,h4{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0}
-pre,.scroll{overflow-x:auto}
-button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
-button{cursor:pointer}
-:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-.top{background:#1b1d21;color:#f3f4f6;padding-bottom:0}
-.top .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between}
-.top h1{font-size:clamp(34px,5vw,50px)}
-.top h1 b{color:#ff4b57;font-weight:700}
-.top p{margin:4px 0 0;color:#b8bec8}
-.meta{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.meta input{background:#2a2d33;border:1px solid #3a3e46;border-radius:8px;padding:8px 10px;width:9em;color:#fff;min-height:44px}
-#status{font-size:14px;color:#b8bec8}
-.tabs{display:flex;gap:4px;margin-top:20px;overflow-x:auto}
-.tabs a{flex:none;color:#cdd2da;text-decoration:none;padding:12px 18px;font-weight:600;border-bottom:4px solid transparent}
-.tabs a[aria-current=page]{color:#fff;border-color:#ff4b57}
-.btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-weight:600}
-.btn.pri{background:var(--red);border-color:var(--red);color:#fff}
-.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
-.btn:disabled{opacity:.45;cursor:default}
-.top .btn{background:#2a2d33;border-color:#3a3e46;color:#fff}
-input[type=text],input[type=number],select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:44px;width:100%}
-textarea{min-height:72px;resize:vertical}
-label{font-size:14px;color:var(--mute);display:block}
-label>input,label>select,label>textarea{margin-top:4px;color:var(--ink)}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
-.row>*{flex:1 1 120px}
-.row>.btn{flex:0 0 auto}
-.view[hidden]{display:none}
-.empty{color:var(--mute)}
-small{color:var(--mute);font-size:13px}
-/* auton */
-.auton{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:start}
-.fieldbox{position:sticky;top:12px}
-#field{width:100%;display:block;border-radius:10px;touch-action:none;background:#4b5058}
-.clock{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}
-.clock strong{font:700 36px/1 "Barlow Condensed",sans-serif}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.seg button{border:0;background:transparent;min-height:44px;padding:0 14px;font-weight:600}
-.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.panel>section{padding-block:18px;border-top:1px solid var(--line)}
-.panel>section:first-child{border-top:0;padding-top:0}
-.panel h2{font-size:26px;margin-bottom:10px}
-.panel h3{font-size:21px;margin-bottom:8px}
-#steps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-#steps li{display:grid;grid-template-columns:28px minmax(0,1fr) auto minmax(0,9em) 44px;gap:8px;align-items:center;background:var(--card);border-radius:8px;padding:4px 4px 4px 10px}
-#steps li.empty{display:block;padding:12px}
-#steps b{font-family:"Barlow Condensed";font-size:20px}
-#steps label{display:flex;gap:4px;align-items:center;color:var(--ink)}
-#steps input[type=checkbox]{width:20px;height:20px}
-#steps select{min-height:40px}
-#steps button{min-height:40px;border:0;background:transparent;font-size:22px;color:var(--mute)}
-.bar{height:14px;border-radius:7px;background:var(--card);overflow:hidden;margin:8px 0 4px}
-.bar i{display:block;height:100%;background:var(--blue);border-radius:7px}
-.bar i.over{background:var(--red)}
-.figs{display:flex;gap:10px 26px;flex-wrap:wrap}
-.figs div{display:flex;flex-direction:column}
-.figs strong{font:700 30px/1.1 "Barlow Condensed",sans-serif}
-.figs span{font-size:14px;color:var(--mute)}
-pre{background:#1b1d21;color:#e7eaee;border-radius:8px;padding:12px;font-size:13.5px;margin:8px 0 0;max-height:280px}
-.runs{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px}
-.runs li{display:flex;gap:10px;align-items:center;background:var(--card);border-radius:8px;padding:6px 6px 6px 12px;flex-wrap:wrap}
-.runs li span{flex:1 1 10em}
-.runs button{border:0;background:transparent;min-height:40px;min-width:40px;font-size:20px;color:var(--mute)}
-.pill{font-size:13px;font-weight:600;padding:2px 9px;border-radius:99px;background:var(--card);white-space:nowrap}
-.pill.ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
-.pill.bad{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
-details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
-.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
-/* ideas */
-.ihead{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;align-items:start}
-.ihead h2,.thead h2{font-size:clamp(30px,4vw,44px);margin-bottom:8px}
-.spark{background:var(--card);border-radius:10px;padding:16px;margin-top:12px}
-.spark p{font-size:19px;margin:0 0 10px;font-weight:500}
-form.add{display:grid;gap:10px}
-.tools{display:flex;gap:10px;flex-wrap:wrap;margin:26px 0 14px}
-.tools>*{flex:1 1 180px;max-width:320px}
-.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(240px,1fr);gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
-.col{scroll-snap-align:start;background:var(--card);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
-.col h3{font-size:22px;display:flex;justify-content:space-between}
-.col h3 span{color:var(--mute)}
-.card{background:var(--bg);border-radius:10px;padding:12px;display:grid;gap:6px;box-shadow:0 1px 2px rgb(0 0 0/.12)}
-.card h4{font-size:20px}
-.card p{margin:0;font-size:15px}
-.card .cm{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.card .acts{display:flex;gap:4px;flex-wrap:wrap}
-.card .acts button,.vote{min-height:40px;padding:0 10px;border:1px solid var(--line);background:transparent;border-radius:6px;font-size:14px;font-weight:600}
-.vote{color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,transparent)}
-.tag{font-size:13px;font-weight:600;color:var(--blue)}
-/* tests */
-.thead{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;align-items:start}
-.tlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px;margin-top:26px}
-.test{background:var(--card);border-radius:12px;padding:16px;display:grid;gap:10px}
-.test header{display:flex;justify-content:space-between;gap:10px;align-items:start}
-.test h3{font-size:24px}
-.chart{position:relative;height:90px;display:flex;align-items:flex-end;gap:4px;border-bottom:1px solid var(--line)}
-.chart i{flex:1;max-width:36px;background:var(--blue);border-radius:4px 4px 0 0}
-.chart i.miss{background:color-mix(in srgb,var(--blue) 35%,transparent)}
-.chart .tgt{position:absolute;left:0;right:0;border-top:2px dashed var(--red)}
-.chart .tgt span{position:absolute;right:0;top:-20px;font-size:12px;color:var(--red);background:var(--card);padding:0 4px}
-.chips{display:flex;flex-wrap:wrap;gap:6px}
-.chips button{border:1px solid var(--line);background:var(--bg);border-radius:99px;min-height:36px;padding:0 10px;font-size:14px}
-.sample{font-size:13px;color:var(--mute);margin-top:8px}
-@media(max-width:860px){.auton,.ihead,.thead{grid-template-columns:minmax(0,1fr)}.fieldbox{position:static}}
-@media(max-width:480px){#steps li{grid-template-columns:24px minmax(0,1fr) 44px}#steps li label,#steps li select{grid-column:2/3}}
-@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
-</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
 </head>
 <body>
-<header class="top band">
-  <div class="wrap">
-    <div>
-      <h1>VEX build lab <b id="teamtag"></b></h1>
-      <p>Brainstorm ideas, log subsystem tests, plan and stress-test autons.</p>
-    </div>
-    <div class="meta">
-      <input id="team" type="text" placeholder="Team number" aria-label="Team number">
-      <button class="btn" id="undo" disabled>Undo</button>
-      <span id="status" role="status">Loading…</span>
-    </div>
-  </div>
-  <nav class="tabs wrap" aria-label="Sections">
-    <a href="#auton" data-v="auton">Auton planner</a>
-    <a href="#ideas" data-v="ideas">Idea board</a>
-    <a href="#tests" data-v="tests">Test log</a>
-  </nav>
-</header>
+<div id="app">
+  <header id="bar">
+    <div class="brand"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 7h18v3H3zM3 14h18v3H3z" fill="#e5484d"/><circle cx="7" cy="8.5" r="1" fill="#1c1d21"/><circle cx="12" cy="8.5" r="1" fill="#1c1d21"/><circle cx="17" cy="8.5" r="1" fill="#1c1d21"/><circle cx="7" cy="15.5" r="1" fill="#1c1d21"/><circle cx="12" cy="15.5" r="1" fill="#1c1d21"/><circle cx="17" cy="15.5" r="1" fill="#1c1d21"/></svg>VEX build sim</div>
+    <nav class="menu" aria-label="File and edit">
+      <button data-cmd="new" title="Start an empty design">New</button>
+      <button data-cmd="starter" title="Load the starter drive base">Starter robot</button>
+      <button data-cmd="open" title="Open a .json design file">Open</button>
+      <button data-cmd="save" title="Download the design as .json">Save file</button>
+      <button data-cmd="copy" title="Copy the design as JSON">Copy</button>
+      <button data-cmd="paste" title="Paste a design as JSON">Paste</button>
+      <span class="sep"></span>
+      <button data-cmd="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button data-cmd="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+    </nav>
+    <div class="drawers"><button id="tgl-left">Parts</button><button id="tgl-right">Inspect</button></div>
+  </header>
 
-<main>
-<section class="view band" id="v-auton">
-  <div class="wrap auton">
-    <div class="fieldbox">
-      <canvas id="field" aria-label="Field: tap to add waypoints, drag to move them"></canvas>
-      <div class="clock">
-        <div><strong id="clk">0.0 s</strong> <small id="clkof">of 15 s</small></div>
-        <div class="seg" role="group" aria-label="Tap the field to">
-          <button id="m-path" aria-pressed="true">Add path</button>
-          <button id="m-mark" aria-pressed="false">Place objects</button>
-        </div>
-        <select id="mcol" aria-label="Object colour" style="width:auto">
-          <option value="#f5c518">Yellow object</option><option value="#d4202f">Red object</option><option value="#1d64d8">Blue object</option><option value="#9aa1ab">Goal / structure</option>
-        </select>
+  <aside id="left" class="panel">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="lib" aria-selected="true">Library</button>
+      <button role="tab" data-tab="outl" aria-selected="false">Outliner</button>
+    </div>
+    <div class="pane" id="pane-lib">
+      <input id="libq" type="search" placeholder="Search parts (Shift+A)" aria-label="Search parts">
+      <p class="hint">Click to add at the centre of the view, or drag onto the model.</p>
+      <div id="lib"></div>
+    </div>
+    <div class="pane" id="pane-outl" hidden><div id="outl"></div></div>
+  </aside>
+
+  <main id="vp">
+    <canvas id="c" tabindex="0" aria-label="3D workspace"></canvas>
+    <div id="tools" class="toolbox" role="toolbar" aria-label="Tools">
+      <button data-tool="select" title="Select (Q)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z"/></svg><span>Select</span></button>
+      <button data-tool="move" title="Move (W or G)"><svg viewBox="0 0 24 24"><path d="M12 2l3 4h-2v5h5V9l4 3-4 3v-2h-5v5h2l-3 4-3-4h2v-5H6v2l-4-3 4-3v2h5V6H9z"/></svg><span>Move</span></button>
+      <button data-tool="rotate" title="Rotate (E or R)"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 8 8h-2.5A5.5 5.5 0 1 1 12 6.5V9l4-3.5L12 2z"/></svg><span>Rotate</span></button>
+      <button data-tool="mate" title="Joint: snap one face onto another (J)"><svg viewBox="0 0 24 24"><path d="M3 14h8v6H3zM13 4h8v6h-8z"/><path d="M11 17h3a3 3 0 0 0 3-3v-4" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Joint</span></button>
+      <button data-tool="measure" title="Measure (M)"><svg viewBox="0 0 24 24"><path d="M2 15l13-13 7 7L9 22zM6 13l2 2M9 10l2 2M12 7l2 2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span>Measure</span></button>
+      <button data-tool="load" title="Add a force for stress analysis (L)"><svg viewBox="0 0 24 24"><path d="M11 2h2v12h4l-5 7-5-7h4z"/></svg><span>Force</span></button>
+    </div>
+    <div id="views" class="toolbox row" aria-label="View">
+      <button data-view="top" title="Top (7)">Top</button>
+      <button data-view="front" title="Front (1)">Front</button>
+      <button data-view="right" title="Right (3)">Right</button>
+      <button data-view="iso" title="Isometric (0)">Iso</button>
+      <button data-view="ortho" title="Toggle orthographic (5)">Ortho</button>
+      <button data-view="wire" title="Wireframe (Z)">Wire</button>
+      <button data-view="frame" title="Frame selection (F)">Fit</button>
+    </div>
+    <div id="snapbox" class="toolbox row">
+      <label>Snap <select id="snapT"><option value="0.5">0.5"</option><option value="0.25">0.25"</option><option value="1">1"</option><option value="0">Off</option></select></label>
+      <label><select id="snapR"><option value="15">15°</option><option value="45">45°</option><option value="90">90°</option><option value="0">Free</option></select></label>
+      <label><select id="space"><option value="world">World</option><option value="local">Local</option></select></label>
+    </div>
+    <div id="hint" class="hud"></div>
+    <div id="legend" class="hud" hidden>
+      <div class="lg-bar"></div>
+      <div class="lg-l"><span>Safe</span><span>SF 2</span><span>Yield</span></div>
+      <div id="lg-note"></div>
+    </div>
+    <div id="mlabel" class="tag3d" hidden></div>
+    <div id="loading">Loading the 3D engine…</div>
+  </main>
+
+  <aside id="right" class="panel">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="props" aria-selected="true">Properties</button>
+      <button role="tab" data-tab="anal" aria-selected="false">Analyze</button>
+      <button role="tab" data-tab="build" aria-selected="false">Build</button>
+    </div>
+    <div class="pane" id="pane-props"><div id="props"></div></div>
+    <div class="pane" id="pane-anal" hidden>
+      <div class="sub" role="tablist">
+        <button data-sub="mass" aria-selected="true">Balance</button>
+        <button data-sub="stress" aria-selected="false">Stress</button>
+        <button data-sub="drive" aria-selected="false">Drive</button>
+        <button data-sub="arm" aria-selected="false">Arm</button>
       </div>
-      <p class="sample">Top of the field is the far wall; heading 0° faces up, 90° faces right. Grid squares are 24-inch tiles.</p>
+      <div id="an-mass" class="an"></div>
+      <div id="an-stress" class="an" hidden></div>
+      <div id="an-drive" class="an" hidden></div>
+      <div id="an-arm" class="an" hidden></div>
     </div>
+    <div class="pane" id="pane-build" hidden><div id="build"></div></div>
+  </aside>
 
-    <div class="panel">
-      <section>
-        <h2>Routine</h2>
-        <div class="row">
-          <label>Routine<select id="route"></select></label>
-          <button class="btn" id="r-new">New</button>
-          <button class="btn" id="r-dup">Duplicate</button>
-          <button class="btn" id="r-del">Delete</button>
-        </div>
-        <div class="row" style="margin-top:10px">
-          <label>Name<input id="r-name" type="text"></label>
-          <label>Start X (in)<input type="number" data-k="start.x" step="1" min="0" max="144"></label>
-          <label>Start Y (in)<input type="number" data-k="start.y" step="1" min="0" max="144"></label>
-          <label>Heading (°)<input type="number" data-k="start.h" step="1"></label>
-        </div>
-      </section>
+  <footer id="status"></footer>
+</div>
 
-      <section>
-        <div class="row" style="justify-content:space-between;align-items:center">
-          <h3 style="flex:0 0 auto">Waypoints</h3>
-          <label style="flex:0 0 auto;display:flex;gap:6px;align-items:center">Snap
-            <select id="snap" style="width:auto;margin:0"><option value="1">1 in</option><option value="3">3 in</option><option value="6" selected>6 in</option><option value="12">12 in</option></select></label>
-        </div>
-        <ol id="steps"></ol>
-      </section>
-
-      <section>
-        <div class="row" style="align-items:center">
-          <button class="btn pri" id="run">Run simulation</button>
-          <button class="btn" id="stop">Stop</button>
-          <button class="btn" id="clear">Clear path</button>
-          <select id="limit" aria-label="Time limit" style="flex:0 0 auto;width:auto"><option value="15">Match auton, 15 s</option><option value="60">Skills, 60 s</option></select>
-        </div>
-        <div class="bar"><i id="tbar"></i></div>
-        <div class="figs" id="figs"></div>
-      </section>
-
-      <section>
-        <h3>Consistency test</h3>
-        <p style="margin:0 0 10px;color:var(--mute)">Runs the routine many times with random drive and turn error, the way a real robot drifts without tracking. Dots on the field show where it ends.</p>
-        <div class="grid3">
-          <label>Drive error (%)<input type="number" data-k="robot.de" step="0.5" min="0"></label>
-          <label>Turn error (° per 90°)<input type="number" data-k="robot.te" step="0.5" min="0"></label>
-          <label>Pass radius (in)<input type="number" data-k="robot.tol" step="0.5" min="0.5"></label>
-        </div>
-        <div class="row" style="margin-top:10px"><button class="btn blue" id="mc">Run 50 noisy trials</button></div>
-        <div class="figs" id="mcout" style="margin-top:10px"></div>
-      </section>
-
-      <section>
-        <details>
-          <summary>Robot settings</summary>
-          <div class="grid3">
-            <label>Top speed (in/s)<input type="number" data-k="robot.v" step="1" min="5"></label>
-            <label>Acceleration (in/s²)<input type="number" data-k="robot.a" step="5" min="10"></label>
-            <label>Turn rate (°/s)<input type="number" data-k="robot.tr" step="10" min="30"></label>
-            <label>Width (in)<input type="number" data-k="robot.w" step="0.5" min="6" max="18"></label>
-            <label>Length (in)<input type="number" data-k="robot.l" step="0.5" min="6" max="18"></label>
-          </div>
-        </details>
-      </section>
-
-      <section>
-        <div class="row" style="justify-content:space-between;align-items:center">
-          <h3 style="flex:0 0 auto">Export code</h3>
-          <div class="row" style="flex:0 0 auto">
-            <select id="lang" style="width:auto"><option value="cpp">VEXcode C++</option><option value="py">VEXcode Python</option></select>
-            <button class="btn" id="copy">Copy</button>
-          </div>
-        </div>
-        <pre id="code"></pre>
-      </section>
-
-      <section>
-        <h3>Real robot runs</h3>
-        <form class="row" id="runform">
-          <label>Points<input id="rp" type="number" step="1" min="0"></label>
-          <label style="flex:0 0 auto;display:flex;gap:6px;align-items:center;color:var(--ink);min-height:44px"><input id="rok" type="checkbox" style="width:22px;height:22px"> Worked</label>
-          <label style="flex:2 1 180px">Note<input id="rn" type="text" placeholder="What happened?"></label>
-          <button class="btn pri">Log run</button>
-        </form>
-        <div class="figs" id="runfigs" style="margin-top:12px"></div>
-        <ul class="runs" id="runs"></ul>
-      </section>
-    </div>
+<div id="modal" hidden>
+  <div class="box">
+    <h2 id="m-title">Paste a design</h2>
+    <textarea id="m-text" spellcheck="false" aria-label="Design JSON"></textarea>
+    <div class="mrow"><button id="m-ok" class="pri">Load design</button><button id="m-cancel">Close</button></div>
   </div>
-</section>
-
-<section class="view band" id="v-ideas" hidden>
-  <div class="wrap">
-    <div class="ihead">
-      <div>
-        <h2>Idea board</h2>
-        <p style="margin:0;color:var(--mute)">Drop in every idea, vote on the strongest, and move each one along as you prototype and test it.</p>
-        <div class="spark">
-          <p id="prompt"></p>
-          <button class="btn" id="nextp">Another prompt</button>
-        </div>
-      </div>
-      <form class="add" id="ideaform">
-        <label>Idea<input id="it" type="text" required placeholder="e.g. Hood on the intake to stop jams"></label>
-        <div class="row">
-          <label>Area<select id="ic"></select></label>
-          <label>Suggested by<input id="ib" type="text" placeholder="Name"></label>
-        </div>
-        <label>Notes<textarea id="in" placeholder="Why it could work, parts needed, risks"></textarea></label>
-        <div class="row"><button class="btn pri" id="isub">Add idea</button><button class="btn" type="button" id="icancel" hidden>Cancel edit</button></div>
-      </form>
-    </div>
-    <div class="tools">
-      <input id="iq" type="text" placeholder="Search ideas" aria-label="Search ideas">
-      <select id="icat" aria-label="Filter by area"></select>
-    </div>
-    <div class="board" id="board"></div>
-  </div>
-</section>
-
-<section class="view band" id="v-tests" hidden>
-  <div class="wrap">
-    <div class="thead">
-      <div>
-        <h2 id="tsum">Test log</h2>
-        <p style="margin:0;color:var(--mute)">Set a target for each subsystem, log every trial, and see whether it holds up across trials, not only on its best run.</p>
-      </div>
-      <form class="add" id="testform">
-        <label>Test<input id="tn" type="text" required placeholder="e.g. Lift to top, loaded"></label>
-        <div class="row">
-          <label>Area<select id="ts"></select></label>
-          <label>Unit<input id="tu" type="text" placeholder="s, in, °, objects"></label>
-        </div>
-        <div class="row">
-          <label>Target<input id="tt" type="number" step="any" required></label>
-          <label>Better is<select id="td"><option value="low">Lower</option><option value="high">Higher</option></select></label>
-          <button class="btn pri">Add test</button>
-        </div>
-      </form>
-    </div>
-    <div class="tlist" id="tlist"></div>
-  </div>
-</section>
-</main>
-
-<script id="state" type="application/json">{"team":"","limit":15,"robot":{"v":54,"a":110,"tr":300,"w":15,"l":15,"de":3,"te":2,"tol":4},"field":[{"x":48,"y":48,"c":"#f5c518"},{"x":48,"y":96,"c":"#f5c518"},{"x":72,"y":72,"c":"#9aa1ab"},{"x":96,"y":48,"c":"#f5c518"},{"x":96,"y":96,"c":"#f5c518"},{"x":24,"y":120,"c":"#d4202f"},{"x":120,"y":24,"c":"#1d64d8"}],"routes":[{"id":"r1","name":"Left side, two objects","start":{"x":18,"y":30,"h":0},"pts":[{"x":18,"y":48,"act":"intake","rev":false},{"x":48,"y":48,"act":"","rev":false},{"x":48,"y":96,"act":"stop","rev":false},{"x":66,"y":72,"act":"score","rev":true}],"runs":[{"id":"u1","date":"2026-12-10","pts":8,"ok":true,"note":"Clean run"},{"id":"u2","date":"2026-12-11","pts":4,"ok":false,"note":"Overshot second object by about 3 in"},{"id":"u3","date":"2026-12-12","pts":8,"ok":true,"note":""}]},{"id":"r2","name":"Skills opener","start":{"x":12,"y":72,"h":90},"pts":[{"x":48,"y":72,"act":"intake","rev":false},{"x":48,"y":48,"act":"","rev":false},{"x":96,"y":48,"act":"wait","rev":false},{"x":96,"y":96,"act":"score","rev":false}],"runs":[]}],"ideas":[{"id":"i1","title":"Six-motor 450 rpm drive on omni wheels","cat":"Drivetrain","status":"Testing","votes":4,"by":"Sam","notes":"Faster across the field; watch for overheating in long matches.","date":"2026-12-02"},{"id":"i2","title":"Flex-wheel intake with a ramp","cat":"Intake","status":"Prototyping","votes":3,"by":"Priya","notes":"Should grab objects from more angles than rollers.","date":"2026-12-04"},{"id":"i3","title":"Tracking wheels for odometry","cat":"Auton","status":"Idea","votes":5,"by":"Jordan","notes":"Two unpowered wheels plus an inertial sensor so the auton stops drifting.","date":"2026-12-06"},{"id":"i4","title":"Pneumatic clamp","cat":"Mechanism","status":"Idea","votes":2,"by":"Sam","notes":"Needs one more air tank; check the weight.","date":"2026-12-07"},{"id":"i5","title":"Rush the center at match start","cat":"Strategy","status":"Adopted","votes":3,"by":"Alex","notes":"Win the first contested objects, then fall back.","date":"2026-11-28"},{"id":"i6","title":"Two-bar lift","cat":"Lift","status":"Dropped","votes":1,"by":"Priya","notes":"Too much tip risk at full height.","date":"2026-11-25"}],"tests":[{"id":"t1","name":"Full-field sprint","sys":"Drivetrain","unit":"s","target":2.5,"dir":"low","trials":[2.41,2.38,2.62,2.44,2.4]},{"id":"t2","name":"Intake pickups in 10 s","sys":"Intake","unit":"objects","target":8,"dir":"high","trials":[7,9,8,8,6]},{"id":"t3","name":"90° turn error","sys":"Auton","unit":"°","target":2,"dir":"low","trials":[1.2,2.8,0.9,1.6,3.1]}],"sample":true}</script>
-<script>
-{
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const tpl=document.documentElement.cloneNode(true); tpl.removeAttribute('data-theme');
-const SRC='<!DOCTYPE html>\n'+tpl.outerHTML;
-const KEY='vexlab:v1', UIK='vexlab:ui';
-const CATS=['Drivetrain','Intake','Lift','Mechanism','Auton','Strategy','Driver skills'];
-const STAT=['Idea','Prototyping','Testing','Adopted','Dropped'];
-const ACT={'':{n:'No action',t:0},intake:{n:'Intake on',t:0},stop:{n:'Intake off',t:0},score:{n:'Score',t:0.6},clamp:{n:'Clamp',t:0.3},wait:{n:'Wait 0.5 s',t:0.5}};
-const PROMPTS=['What breaks first when a defender pushes you from the side?','Which mechanism could you remove and still score the same?','What would make driver practice twice as fast to reset?','Where does your robot lose the most time in a match?','How could auton keep scoring if one object is missing?','What can you build in one meeting to test the riskiest idea?','Which part do you replace most often, and why?','How would you score if your intake jammed mid-match?','What does the top team at your last event do that you don\'t?','What sensor would remove the most guesswork from auton?'];
-const pad=n=>String(n).padStart(2,'0');
-const today=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
-const uid=()=>Math.random().toString(36).slice(2,9);
-const norm=a=>((a%360)+540)%360-180;
-const num=(v,d=0)=>Number.isFinite(+v)?+v:d;
-
-let S=JSON.parse($('#state').textContent);
-let ui={route:null,mode:'path'}; try{Object.assign(ui,JSON.parse(localStorage.getItem(UIK)||'{}'))}catch{}
-const saveUI=()=>{try{localStorage.setItem(UIK,JSON.stringify(ui))}catch{}};
-
-/* ---------- saving ---------- */
-let art, mode='wait', pending=false, tmr, hist=[];
-const status=t=>{$('#status').textContent=t};
-function push(){hist.push(JSON.stringify(S)); if(hist.length>40)hist.shift(); $('#undo').disabled=false}
-function save(){if(S.sample){S.sample=false} status('Saving…'); clearTimeout(tmr); tmr=setTimeout(flush,800)}
-function build(){const open='<script id="st'+'ate" type="application/json">';const i=SRC.indexOf(open)+open.length;const k=SRC.indexOf('</'+'script>',i);return SRC.slice(0,i)+JSON.stringify(S).replace(/</g,'\\u003c')+SRC.slice(k)}
-function local(){try{localStorage.setItem(KEY,JSON.stringify(S));status(mode==='ro'?'View only: saved on this device':'Saved on this device')}catch{status('Could not save')}}
-async function flush(){
-  if(mode==='wait'){pending=true;status('Connecting…');return}
-  if(mode==='shared'){try{await art.publish(build());status('Saved for the team')}catch(e){const c=String(e?.code||e?.message||e);if(/conflict/i.test(c)){status('A teammate saved first, reloading');return}mode=/not_(granted|writer)/i.test(c)?'ro':'local';local()}return}
-  local();
-}
-function goLocal(){mode='local';try{const l=localStorage.getItem(KEY);if(l){S=JSON.parse(l);renderAll()}}catch{}status('Saving on this device');if(pending)flush()}
-const to=setTimeout(()=>{if(mode==='wait')goLocal()},20000);
-(window.claude?.use?window.claude.use('artifact'):Promise.resolve(null)).then(a=>{clearTimeout(to);if(mode!=='wait')return;if(a){art=a;mode='shared';status('Shared with your team');if(pending)flush()}else goLocal()}).catch(()=>{clearTimeout(to);if(mode==='wait')goLocal()});
-$('#undo').onclick=()=>{if(!hist.length)return;S=JSON.parse(hist.pop());$('#undo').disabled=!hist.length;renderAll();save()};
-$('#team').onchange=e=>{push();S.team=e.target.value.trim();renderTeam();save()};
-function renderTeam(){$('#team').value=S.team||'';$('#teamtag').textContent=S.team?S.team:''}
-
-/* ---------- routing ---------- */
-function route(){const v=['auton','ideas','tests'].includes(location.hash.slice(1))?location.hash.slice(1):'auton';$$('.view').forEach(s=>s.hidden=s.id!=='v-'+v);$$('.tabs a').forEach(a=>a.toggleAttribute('aria-current',a.dataset.v===v)&&a.setAttribute('aria-current','page'));if(v==='auton')sizeCanvas()}
-addEventListener('hashchange',route);
-
-/* ---------- auton ---------- */
-const cv=$('#field'), cx=cv.getContext('2d'); let sc=4, W=576, anim=null, mc=null, drag=null, livePose=null;
-const R=()=>S.routes.find(r=>r.id===ui.route)||S.routes[0];
-function ensureRoute(){if(!S.routes.length)S.routes.push({id:uid(),name:'New routine',start:{x:18,y:18,h:0},pts:[],runs:[]});if(!S.routes.some(r=>r.id===ui.route))ui.route=S.routes[0].id}
-function compile(r){const out=[];let p={...r.start};for(const w of r.pts){const dx=w.x-p.x,dy=w.y-p.y,d=Math.hypot(dx,dy);if(d>0.5){let th=Math.atan2(dx,dy)*180/Math.PI;if(w.rev)th+=180;const t=norm(th-p.h);if(Math.abs(t)>0.5)out.push({k:'turn',a:t});out.push({k:'drive',d:w.rev?-d:d});p={x:w.x,y:w.y,h:norm(p.h+t)}}if(w.act)out.push({k:'act',a:w.act})}return out}
-function dur(c){const rb=S.robot;if(c.k==='turn')return Math.abs(c.a)/rb.tr+0.12;if(c.k==='act')return ACT[c.a]?.t||0;const d=Math.abs(c.d),v=rb.v,a=rb.a;return d<v*v/a?2*Math.sqrt(d/a):d/v+v/a}
-function gauss(){let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
-function sim(r,e){const cmds=compile(r);let p={...r.start},t=0;const seg=[];for(const c of cmds){const a={...p},T=dur(c);if(c.k==='turn')p={...p,h:p.h+c.a+(e?gauss()*e.t*Math.abs(c.a)/90:0)};else if(c.k==='drive'){const d=c.d*(1+(e?gauss()*e.d/100:0)),h=p.h*Math.PI/180;p={x:p.x+d*Math.sin(h),y:p.y+d*Math.cos(h),h:p.h}}seg.push({c,t0:t,t1:t+T,a,b:{...p}});t+=T}return{seg,T:t,end:p,cmds}}
-function poseAt(s,t){const g=s.seg.find(x=>t<x.t1)||s.seg[s.seg.length-1];if(!g)return null;const f=g.t1>g.t0?Math.min(1,Math.max(0,(t-g.t0)/(g.t1-g.t0))):1;return{x:g.a.x+(g.b.x-g.a.x)*f,y:g.a.y+(g.b.y-g.a.y)*f,h:g.a.h+(g.b.h-g.a.h)*f}}
-const P=(x,y)=>[x*sc,(144-y)*sc];
-function sizeCanvas(){const w=cv.parentElement.clientWidth;if(!w)return;const dpr=devicePixelRatio||1;W=w;sc=w/144;cv.width=Math.round(w*dpr);cv.height=Math.round(w*dpr);cv.style.height=w+'px';cx.setTransform(dpr,0,0,dpr,0,0);draw()}
-const ro=new ResizeObserver(sizeCanvas); ro.observe(cv.parentElement);
-function robot(p,ghost){const rb=S.robot,[x,y]=P(p.x,p.y);cx.save();cx.translate(x,y);cx.rotate(p.h*Math.PI/180);const w=rb.w*sc,l=rb.l*sc;cx.globalAlpha=ghost?.35:1;cx.fillStyle='rgba(0,0,0,.35)';cx.fillRect(-w/2+3,-l/2+4,w,l);cx.fillStyle='#c9ced6';cx.fillRect(-w/2,-l/2,w,l);cx.fillStyle='#9ea5af';cx.fillRect(-w/2,-l/2,w*.18,l);cx.fillRect(w/2-w*.18,-l/2,w*.18,l);cx.fillStyle='#e8ebef';cx.fillRect(-w/2+w*.22,-l/2+l*.1,w*.56,l*.12);cx.fillStyle='#d4202f';cx.beginPath();cx.moveTo(0,-l/2-sc*2.5);cx.lineTo(-w*.22,-l/2+l*.22);cx.lineTo(w*.22,-l/2+l*.22);cx.closePath();cx.fill();cx.restore()}
-function draw(){
-  if(!cx)return;const r=R();cx.clearRect(0,0,W,W);
-  cx.fillStyle='#4b5058';cx.fillRect(0,0,W,W);
-  for(let i=0;i<6;i++)for(let j=0;j<6;j++){cx.fillStyle=(i+j)%2?'#50555e':'#474c54';cx.fillRect(i*24*sc,j*24*sc,24*sc,24*sc)}
-  cx.strokeStyle='rgba(255,255,255,.14)';cx.lineWidth=1;for(let i=1;i<6;i++){cx.beginPath();cx.moveTo(i*24*sc,0);cx.lineTo(i*24*sc,W);cx.moveTo(0,i*24*sc);cx.lineTo(W,i*24*sc);cx.stroke()}
-  cx.fillStyle='#d4202f';cx.fillRect(0,0,sc*2,W);cx.fillStyle='#1d64d8';cx.fillRect(W-sc*2,0,sc*2,W);
-  cx.strokeStyle='rgba(255,255,255,.5)';cx.lineWidth=Math.max(2,sc*.6);cx.beginPath();cx.moveTo(W/2,0);cx.lineTo(W/2,W);cx.stroke();
-  cx.font=`600 ${Math.max(12,sc*3.2)}px Barlow, sans-serif`;cx.fillStyle='rgba(255,255,255,.75)';cx.textAlign='left';cx.fillText('Red side',sc*4,W-sc*3);cx.textAlign='right';cx.fillText('Blue side',W-sc*4,W-sc*3);
-  for(const m of S.field){const[x,y]=P(m.x,m.y);cx.fillStyle='rgba(0,0,0,.3)';cx.beginPath();cx.arc(x+2,y+3,sc*3.5,0,7);cx.fill();cx.fillStyle=m.c;cx.beginPath();cx.arc(x,y,sc*3.5,0,7);cx.fill();cx.strokeStyle='rgba(255,255,255,.55)';cx.lineWidth=1.5;cx.beginPath();cx.arc(x-sc*.8,y-sc*.8,sc*2,3.4,4.8);cx.stroke()}
-  if(!r)return;
-  let prev=r.start;cx.lineCap='round';
-  r.pts.forEach(w=>{const[a,b]=P(prev.x,prev.y),[c,d]=P(w.x,w.y);cx.setLineDash(w.rev?[sc*2,sc*2]:[]);cx.strokeStyle='rgba(0,0,0,.45)';cx.lineWidth=sc*1.6;cx.beginPath();cx.moveTo(a,b);cx.lineTo(c,d);cx.stroke();cx.strokeStyle='#ffffff';cx.lineWidth=sc*.8;cx.beginPath();cx.moveTo(a,b);cx.lineTo(c,d);cx.stroke();prev=w});
-  cx.setLineDash([]);
-  if(mc){cx.fillStyle='rgba(255,255,255,.18)';const[px,py]=P(mc.plan.x,mc.plan.y);cx.beginPath();cx.arc(px,py,S.robot.tol*sc,0,7);cx.fill();for(const e of mc.ends){const[x,y]=P(e.x,e.y);cx.fillStyle=Math.hypot(e.x-mc.plan.x,e.y-mc.plan.y)<=S.robot.tol?'#4cc27e':'#ff6b74';cx.beginPath();cx.arc(x,y,Math.max(2.5,sc*.9),0,7);cx.fill()}}
-  cx.textAlign='center';cx.textBaseline='middle';
-  r.pts.forEach((w,i)=>{const[x,y]=P(w.x,w.y);cx.fillStyle='#d4202f';cx.beginPath();cx.arc(x,y,Math.max(10,sc*2.6),0,7);cx.fill();cx.fillStyle='#fff';cx.font=`700 ${Math.max(12,sc*3)}px "Barlow Condensed", sans-serif`;cx.fillText(i+1,x,y+1);if(w.act){cx.font=`600 ${Math.max(12,sc*2.6)}px Barlow, sans-serif`;const t=ACT[w.act]?.n||'';const tw=cx.measureText(t).width+10;let lx=Math.min(Math.max(x,tw/2+2),W-tw/2-2),ly=y-sc*5.6;if(ly<10)ly=y+sc*5.6;cx.fillStyle='rgba(20,22,25,.85)';cx.fillRect(lx-tw/2,ly-10,tw,20);cx.fillStyle='#fff';cx.fillText(t,lx,ly+1)}});
-  cx.textBaseline='alphabetic';
-  robot(livePose||r.start,!!livePose&&false);
-}
-function renderAuton(){
-  ensureRoute();const r=R();
-  $('#route').innerHTML=S.routes.map(x=>`<option value="${esc(x.id)}"${x.id===r.id?' selected':''}>${esc(x.name)}</option>`).join('');
-  $('#r-name').value=r.name;
-  $$('[data-k]').forEach(el=>{const[a,b]=el.dataset.k.split('.');el.value=a==='start'?Math.round(r.start[b]*10)/10:S.robot[b]});
-  $('#limit').value=S.limit;$('#clkof').textContent=`of ${S.limit} s`;
-  $('#m-path').setAttribute('aria-pressed',ui.mode==='path');$('#m-mark').setAttribute('aria-pressed',ui.mode==='mark');
-  const opts=a=>Object.entries(ACT).map(([k,v])=>`<option value="${k}"${k===a?' selected':''}>${v.n}</option>`).join('');
-  $('#steps').innerHTML=r.pts.length?r.pts.map((p,i)=>`<li data-i="${i}"><b>${i+1}</b><span>${Math.round(p.x)}, ${Math.round(p.y)} in</span><label><input type="checkbox" data-f="rev"${p.rev?' checked':''}> Reverse</label><select data-f="act" aria-label="Action at waypoint ${i+1}">${opts(p.act)}</select><button data-f="del" aria-label="Remove waypoint ${i+1}">×</button></li>`).join(''):'<li class="empty">Tap the field to add the first waypoint. Drag any point, including the robot, to move it.</li>';
-  stats();code();runs();draw();
-}
-function stats(){const r=R(),s=sim(r);const dist=s.cmds.filter(c=>c.k==='drive').reduce((a,c)=>a+Math.abs(c.d),0),turns=s.cmds.filter(c=>c.k==='turn').length;const over=s.T>S.limit;
-  $('#tbar').style.width=Math.min(100,s.T/S.limit*100)+'%';$('#tbar').className=over?'over':'';
-  $('#figs').innerHTML=`<div><strong style="color:${over?'var(--bad)':'inherit'}">${s.T.toFixed(1)} s</strong><span>${over?`${(s.T-S.limit).toFixed(1)} s over the limit`:`${(S.limit-s.T).toFixed(1)} s to spare`}</span></div><div><strong>${Math.round(dist)} in</strong><span>driven</span></div><div><strong>${turns}</strong><span>turns</span></div>`;
-  if(!anim)$('#clk').textContent=s.T.toFixed(1)+' s';}
-function code(){const cmds=compile(R()),py=$('#lang').value==='py',rb=S.robot,L=[],f=n=>Math.round(n*10)/10;
-  const map=py?{intake:'intake.spin(FORWARD)',stop:'intake.stop()',score:'intake.spin_for(FORWARD, 2, TURNS)',clamp:'clamp.set(True)',wait:'wait(0.5, SECONDS)'}:{intake:'Intake.spin(forward);',stop:'Intake.stop();',score:'Intake.spinFor(forward, 2, turns);',clamp:'Clamp.set(true);',wait:'wait(0.5, seconds);'};
-  if(py){L.push('# '+R().name,'def autonomous():','    drivetrain.set_drive_velocity(80, PERCENT)','    drivetrain.set_turn_velocity(50, PERCENT)')}else{L.push('// '+R().name,'void autonomous(void) {','  Drivetrain.setDriveVelocity(80, percent);','  Drivetrain.setTurnVelocity(50, percent);')}
-  const ind=py?'    ':'  ';
-  for(const c of cmds){if(c.k==='turn')L.push(ind+(py?`drivetrain.turn_for(${c.a>0?'RIGHT':'LEFT'}, ${f(Math.abs(c.a))}, DEGREES)`:`Drivetrain.turnFor(${c.a>0?'right':'left'}, ${f(Math.abs(c.a))}, degrees);`));else if(c.k==='drive')L.push(ind+(py?`drivetrain.drive_for(${c.d<0?'REVERSE':'FORWARD'}, ${f(Math.abs(c.d))}, INCHES)`:`Drivetrain.driveFor(${c.d<0?'reverse':'forward'}, ${f(Math.abs(c.d))}, inches);`));else L.push(ind+map[c.a])}
-  if(!cmds.length)L.push(ind+(py?'pass':'// add waypoints on the field'));
-  if(!py)L.push('}');$('#code').textContent=L.join('\n')}
-function runs(){const r=R(),n=r.runs.length,ok=r.runs.filter(x=>x.ok).length,avg=n?r.runs.reduce((a,x)=>a+num(x.pts),0)/n:0;
-  $('#runfigs').innerHTML=n?`<div><strong>${Math.round(ok/n*100)}%</strong><span>worked (${ok} of ${n})</span></div><div><strong>${avg.toFixed(1)}</strong><span>average points</span></div><div><strong>${Math.max(...r.runs.map(x=>num(x.pts)))}</strong><span>best</span></div>`:'<p class="empty" style="margin:0">No runs logged for this routine yet.</p>';
-  $('#runs').innerHTML=[...r.runs].reverse().map(x=>`<li data-id="${esc(x.id)}"><span class="pill ${x.ok?'ok':'bad'}">${x.ok?'Worked':'Failed'}</span><b>${esc(x.pts)} pts</b><span>${esc(x.note)} <small>${esc(x.date)}</small></span><button aria-label="Delete run">×</button></li>`).join('')}
-
-let drag0=false;
-const toIn=e=>{const b=cv.getBoundingClientRect();return[(e.clientX-b.left)/b.width*144,144-(e.clientY-b.top)/b.height*144]};
-const snapv=v=>{const s=num($('#snap').value,1);return Math.min(144,Math.max(0,Math.round(v/s)*s))};
-cv.addEventListener('pointerdown',e=>{stopAnim();const[x,y]=toIn(e),r=R(),hitR=Math.max(5,12/sc);
-  if(ui.mode==='mark'){push();const i=S.field.findIndex(m=>Math.hypot(m.x-x,m.y-y)<hitR);if(i>=0)S.field.splice(i,1);else S.field.push({x:snapv(x),y:snapv(y),c:$('#mcol').value});draw();save();return}
-  let hit=-1;r.pts.forEach((p,i)=>{if(Math.hypot(p.x-x,p.y-y)<hitR)hit=i});if(hit<0&&Math.hypot(r.start.x-x,r.start.y-y)<Math.max(hitR,S.robot.w/2))hit='s';
-  push();mc=null;if(hit===-1){r.pts.push({x:snapv(x),y:snapv(y),act:'',rev:false});drag=r.pts.length-1}else drag=hit;drag0=true;cv.setPointerCapture(e.pointerId);renderAuton()});
-cv.addEventListener('pointermove',e=>{if(drag===null)return;const[x,y]=toIn(e),r=R(),t=drag==='s'?r.start:r.pts[drag];t.x=snapv(x);t.y=snapv(y);draw();stats()});
-const endDrag=()=>{if(drag===null)return;drag=null;renderAuton();save()};
-cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
-$('#m-path').onclick=()=>{ui.mode='path';saveUI();renderAuton()};$('#m-mark').onclick=()=>{ui.mode='mark';saveUI();renderAuton()};
-$('#route').onchange=e=>{ui.route=e.target.value;saveUI();mc=null;stopAnim();renderAuton()};
-$('#r-name').onchange=e=>{push();R().name=e.target.value.trim()||'Untitled routine';renderAuton();save()};
-$('#r-new').onclick=()=>{push();const r={id:uid(),name:'Routine '+(S.routes.length+1),start:{x:18,y:18,h:0},pts:[],runs:[]};S.routes.push(r);ui.route=r.id;saveUI();mc=null;renderAuton();save()};
-$('#r-dup').onclick=()=>{push();const r=JSON.parse(JSON.stringify(R()));r.id=uid();r.name+=' (copy)';r.runs=[];S.routes.push(r);ui.route=r.id;saveUI();renderAuton();save()};
-$('#r-del').onclick=()=>{push();S.routes=S.routes.filter(r=>r.id!==R().id);ui.route=null;mc=null;renderAuton();save();status('Routine deleted. Undo brings it back.')};
-$$('[data-k]').forEach(el=>el.onchange=()=>{push();const[a,b]=el.dataset.k.split('.');const v=num(el.value);if(a==='start')R().start[b]=b==='h'?norm(v):Math.min(144,Math.max(0,v));else S.robot[b]=Math.max(0,v);mc=null;renderAuton();save()});
-$('#limit').onchange=e=>{push();S.limit=+e.target.value;renderAuton();save()};
-$('#steps').addEventListener('change',e=>{const li=e.target.closest('li[data-i]');if(!li)return;push();const p=R().pts[+li.dataset.i];if(e.target.dataset.f==='rev')p.rev=e.target.checked;if(e.target.dataset.f==='act')p.act=e.target.value;mc=null;renderAuton();save()});
-$('#steps').addEventListener('click',e=>{const b=e.target.closest('[data-f=del]');if(!b)return;push();R().pts.splice(+b.closest('li').dataset.i,1);mc=null;renderAuton();save()});
-$('#clear').onclick=()=>{if(!R().pts.length)return;push();R().pts=[];mc=null;stopAnim();renderAuton();save()};
-$('#lang').onchange=code;
-$('#copy').onclick=async()=>{try{await navigator.clipboard.writeText($('#code').textContent);$('#copy').textContent='Copied'}catch{$('#copy').textContent='Select and copy'}setTimeout(()=>$('#copy').textContent='Copy',1600)};
-function stopAnim(){if(anim){cancelAnimationFrame(anim.raf);anim=null}livePose=null;draw();stats()}
-$('#stop').onclick=stopAnim;
-$('#run').onclick=()=>{stopAnim();const s=sim(R());if(!s.seg.length)return;
-  if(matchMedia('(prefers-reduced-motion: reduce)').matches){livePose=s.end;draw();$('#clk').textContent=s.T.toFixed(1)+' s';return}
-  const t0=performance.now();anim={};const step=now=>{const t=(now-t0)/1000;livePose=poseAt(s,Math.min(t,s.T));$('#clk').textContent=Math.min(t,s.T).toFixed(1)+' s';$('#clk').style.color=t>S.limit?'var(--bad)':'';draw();if(t<s.T)anim.raf=requestAnimationFrame(step);else{anim=null}};anim.raf=requestAnimationFrame(step)};
-$('#mc').onclick=()=>{stopAnim();const r=R(),plan=sim(r).end,e={d:S.robot.de,t:S.robot.te},ends=[];for(let i=0;i<50;i++)ends.push(sim(r,e).end);
-  const miss=ends.map(p=>Math.hypot(p.x-plan.x,p.y-plan.y)),ok=miss.filter(m=>m<=S.robot.tol).length,avg=miss.reduce((a,b)=>a+b,0)/miss.length;
-  mc={plan,ends};draw();
-  $('#mcout').innerHTML=r.pts.length?`<div><strong style="color:${ok>=45?'var(--ok)':ok>=35?'inherit':'var(--bad)'}">${ok*2}%</strong><span>end within ${S.robot.tol} in</span></div><div><strong>${avg.toFixed(1)} in</strong><span>average miss</span></div><div><strong>${Math.max(...miss).toFixed(1)} in</strong><span>worst miss</span></div>`:'<p class="empty" style="margin:0">Add waypoints first.</p>'};
-$('#runform').onsubmit=e=>{e.preventDefault();push();R().runs.push({id:uid(),date:today(),pts:num($('#rp').value),ok:$('#rok').checked,note:$('#rn').value.trim()});$('#rp').value='';$('#rn').value='';$('#rok').checked=false;runs();save()};
-$('#runs').addEventListener('click',e=>{const li=e.target.closest('button')&&e.target.closest('li');if(!li)return;push();const r=R();r.runs=r.runs.filter(x=>x.id!==li.dataset.id);runs();save()});
-
-/* ---------- ideas ---------- */
-let editId=null,pi=Math.floor(Math.random()*PROMPTS.length);
-$('#prompt').textContent=PROMPTS[pi];$('#nextp').onclick=()=>{pi=(pi+1)%PROMPTS.length;$('#prompt').textContent=PROMPTS[pi]};
-$('#ic').innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');$('#ts').innerHTML=$('#ic').innerHTML;
-$('#icat').innerHTML='<option value="">All areas</option>'+$('#ic').innerHTML;
-function renderIdeas(){const q=$('#iq').value.toLowerCase(),cf=$('#icat').value;
-  const list=S.ideas.filter(i=>(!cf||i.cat===cf)&&(!q||`${i.title} ${i.notes} ${i.by}`.toLowerCase().includes(q)));
-  $('#board').innerHTML=STAT.map((s,si)=>{const its=list.filter(i=>i.status===s).sort((a,b)=>b.votes-a.votes);
-    return `<section class="col"><h3>${s} <span>${its.length}</span></h3>${its.map(i=>`<article class="card" data-id="${esc(i.id)}"><div class="cm"><span class="tag">${esc(i.cat)}</span><button class="vote" data-a="vote" aria-label="Vote for ${esc(i.title)}">+1 · ${i.votes}</button></div><h4>${esc(i.title)}</h4>${i.notes?`<p>${esc(i.notes)}</p>`:''}<small>${esc(i.by)}${i.by?' · ':''}${esc(i.date)}</small><div class="acts"><button data-a="left"${si?'':' disabled'} aria-label="Move back a stage">←</button><button data-a="right"${si<4?'':' disabled'} aria-label="Move to next stage">→</button><button data-a="edit">Edit</button><button data-a="del">Delete</button></div></article>`).join('')||'<p class="empty" style="margin:0">Nothing here yet.</p>'}</section>`}).join('')}
-$('#iq').oninput=renderIdeas;$('#icat').onchange=renderIdeas;
-function resetIdea(){editId=null;$('#ideaform').reset();$('#isub').textContent='Add idea';$('#icancel').hidden=true}
-$('#icancel').onclick=resetIdea;
-$('#ideaform').onsubmit=e=>{e.preventDefault();push();const v={title:$('#it').value.trim(),cat:$('#ic').value,by:$('#ib').value.trim(),notes:$('#in').value.trim()};
-  if(editId)Object.assign(S.ideas.find(i=>i.id===editId)||{},v);else S.ideas.push({id:uid(),status:'Idea',votes:0,date:today(),...v});resetIdea();renderIdeas();save()};
-$('#board').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;const id=b.closest('.card').dataset.id,i=S.ideas.find(x=>x.id===id);if(!i)return;const a=b.dataset.a;
-  if(a==='edit'){editId=id;$('#it').value=i.title;$('#ic').value=i.cat;$('#ib').value=i.by;$('#in').value=i.notes;$('#isub').textContent='Save changes';$('#icancel').hidden=false;$('#it').focus();return}
-  push();if(a==='vote')i.votes++;if(a==='left'||a==='right')i.status=STAT[Math.min(4,Math.max(0,STAT.indexOf(i.status)+(a==='left'?-1:1)))];if(a==='del'){S.ideas=S.ideas.filter(x=>x.id!==id);status('Idea deleted. Undo brings it back.')}renderIdeas();save()});
-
-/* ---------- tests ---------- */
-function tstat(t){const v=t.trials;if(!v.length)return null;const ok=x=>t.dir==='low'?x<=t.target:x>=t.target,avg=v.reduce((a,b)=>a+b,0)/v.length;return{avg,ok,best:t.dir==='low'?Math.min(...v):Math.max(...v),sd:Math.sqrt(v.reduce((a,b)=>a+(b-avg)**2,0)/v.length),rate:v.filter(ok).length/v.length,pass:ok(avg)}}
-const fm=n=>Math.round(n*100)/100;
-function renderTests(){const st=S.tests.map(tstat),pass=st.filter(s=>s&&s.pass).length;
-  $('#tsum').textContent=S.tests.length?`${pass} of ${S.tests.length} tests on target`:'Test log';
-  $('#tlist').innerHTML=S.tests.map((t,k)=>{const s=st[k],u=esc(t.unit),mx=Math.max(t.target,...t.trials,0.001)*1.1;
-    return `<article class="test" data-id="${esc(t.id)}"><header><div><span class="tag">${esc(t.sys)}</span><h3>${esc(t.name)}</h3><small>Target ${t.dir==='low'?'≤':'≥'} ${esc(t.target)} ${u}</small></div>${s?`<span class="pill ${s.pass?'ok':'bad'}">${s.pass?'On target':'Below target'}</span>`:'<span class="pill">No trials</span>'}</header>
-    ${s?`<div class="figs"><div><strong>${fm(s.avg)} ${u}</strong><span>average</span></div><div><strong>${fm(s.best)}</strong><span>best</span></div><div><strong>±${fm(s.sd)}</strong><span>spread</span></div><div><strong>${Math.round(s.rate*100)}%</strong><span>trials hit</span></div></div>
-    <div class="chart" aria-label="Trial results">${t.trials.map(v=>`<i class="${s.ok(v)?'':'miss'}" style="height:${v/mx*100}%" title="${esc(v)}"></i>`).join('')}<div class="tgt" style="bottom:${t.target/mx*100}%"><span>target</span></div></div>
-    <div class="chips">${t.trials.map((v,j)=>`<button data-a="rm" data-j="${j}" aria-label="Remove trial ${esc(v)}">${esc(v)} ×</button>`).join('')}</div>`:''}
-    <form class="row" data-a="add"><label>New trial<input type="number" step="any" required></label><button class="btn pri">Log trial</button><button class="btn" type="button" data-a="deltest">Delete test</button></form></article>`}).join('')||'<p class="empty">No tests yet. Add your first one above.</p>'}
-$('#testform').onsubmit=e=>{e.preventDefault();push();S.tests.push({id:uid(),name:$('#tn').value.trim(),sys:$('#ts').value,unit:$('#tu').value.trim(),target:num($('#tt').value),dir:$('#td').value,trials:[]});$('#testform').reset();renderTests();save()};
-$('#tlist').addEventListener('submit',e=>{e.preventDefault();const t=S.tests.find(x=>x.id===e.target.closest('.test').dataset.id),inp=e.target.querySelector('input');if(!t||inp.value==='')return;push();t.trials.push(num(inp.value));renderTests();save();const f=$(`.test[data-id="${CSS.escape(t.id)}"] input`);f&&f.focus()});
-$('#tlist').addEventListener('click',e=>{const b=e.target.closest('[data-a=rm],[data-a=deltest]');if(!b)return;const id=b.closest('.test').dataset.id;push();if(b.dataset.a==='rm'){const t=S.tests.find(x=>x.id===id);t.trials.splice(+b.dataset.j,1)}else{S.tests=S.tests.filter(x=>x.id!==id);status('Test deleted. Undo brings it back.')}renderTests();save()});
-
-function renderAll(){renderTeam();renderAuton();renderIdeas();renderTests()}
-renderAll();route();
-if(S.sample)status('Sample data shown: edit anything to make it yours');
-}
-</script>
+</div>
+<div id="toast" role="status" hidden></div>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>
