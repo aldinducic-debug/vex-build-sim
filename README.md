@@ -9,8 +9,15 @@ A 3D workspace in the browser for designing VEX robots, checking them with engin
 - Every part is parametric: change a channel's length in holes, profile or material, a wheel's size, or a motor's cartridge in Properties.
 - Move and rotate gizmos that snap to the 0.5" hole grid and to 15°/45°/90°, in world or local space.
 - **Joint tool**: click a face on one part and then a face on another. The first part flips flush onto the second and its holes line up with the hole grid.
+- **Auto-bolt on drop**: lay one part over another and the screws go in by themselves. Two or more shared holes lock the parts together; a single shared hole becomes a pivot (shoulder screw) they turn on. Drag a part away and its screws come out. Turn it off with the Auto-bolt box under the viewport.
+- **String tool** (S): click holes or faces to run rope or rubber bands (#32, #64, #117B) between points. Properties shows the length, and for bands the stretch and pull.
 - Measure tool, mirror across the centre line, duplicate, arrays, hide/show, outliner, undo/redo, orthographic and wireframe views.
 - Designs autosave in the browser, and can be saved to or opened from `.json` files, or copied and pasted as text.
+
+**Motion** (Motion tab or the Motion button)
+- Pick a motor and the app finds what moves with it: it groups bolted parts into rigid bodies, joins them with pivots (shafts and shoulder screws) and gear meshes, and turns the motor until something hits, a link locks, or a rope goes tight. Play animates it and draws the path of the tip.
+- It names the mechanism (single-pivot arm, four-bar, parallel four-bar, DR4B, six-bar), and gives the lift height, motor turns end to end, time at the motor's speed, what stops it each way, and holding torque over the travel, with and without rubber bands.
+- File → Open a four-bar lift example shows a ready-made lift.
 
 **Analyze**
 - **Balance**: total mass, centre of gravity (yellow ball), tip-over angle in each direction, 18" size box, and motor wattage against the 88 W limit.
@@ -56,6 +63,7 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 | Quick C-channel | C |
 | Bolt one hole | B, then click a hole (screw length picked from the stack) |
 | Auto-bolt | Shift+B: bolts every pair of touching parts whose holes line up (selection only, if any) |
+| String or rubber band | S, click points, Enter to finish, Backspace undoes a point |
 | Sketch polycarbonate | P, click a face or the floor, click corners, Enter to finish |
 | Change length of selection | [ / ] |
 | Select, move, rotate | Q, W (or G), E (or R) |
@@ -75,6 +83,7 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 - The motor model uses the published V5 stall torque (2.1 N·m on the 100 rpm cartridge) with a straight-line torque curve.
 - Size and motor limits change each season: check the game manual.
 - Game rules, field layout and scoring come from the Override Game Manual v0.1 (April 27, 2026). Newer manual versions may change rules. Field object positions are read from the manual's drawings and are approximate. The manual gives no game object weights: the robot check assumes 45 g per Pin and 70 g per Cup until you change it.
+- Motion uses rigid parts and ideal pivots. A part on a shaft is assumed to spin on it unless it is a gear or wheel, or the shaft is a motor's output. Rubber band pull is an estimate (a straight spring); weigh your own bands for exact numbers.
 - The auton simulator drives along straight lines and turns on the spot with trapezoid speed profiles. Real robots drift, so tune the exported code on a field.
 
 ## Files
@@ -83,7 +92,8 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 - `js/app.js`: viewport, tools, panels
 - `js/parts.js`: part library, geometry, section properties, masses
 - `js/analysis.js`: balance, frame solver, drive/arm friction, parts list and cut list
-- `js/templates.js`: the starter robot
+- `js/templates.js`: the starter robot and the four-bar example
+- `js/motion.js`: rigid bodies, pivots, gears, motion sweep, collisions and mechanism type
 - `js/game.js`: Override field, game objects, start positions and scoring
 - `js/robotcheck.js`: guesses, assumption cards, rule checks, driving numbers and stress load cases
 - `js/auton.js`, `js/autonui.js`: auton simulator, field drawing, code export, and the Auton mode screen
@@ -91,3 +101,5 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 ## Real part models
 
 `parts/` holds the official VEX STEP files (Git LFS). `tools/convert-step.js` turns them into small compressed GLB models in `models/` (14 MB for all 243). The app swaps them in for wheels, gears, motors, brain, battery, radio, nuts, collars and bearings, and lists every model under "VEX parts" in the library. Metal structure stays procedural so lengths stay adjustable.
+
+Some hosts only serve text files. `node tools/pack-models.js` packs the models into base64 JSON files in `models/packs/` (not committed), and the app loads them from there when the `.glb` files can't be fetched.

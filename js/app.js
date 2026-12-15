@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as P from './parts.js';
 import * as A from './analysis.js';
-import { starter } from './templates.js';
+import { starter, fourBar } from './templates.js';
 import * as M from './models.js';
 import * as RC from './robotcheck.js';
+import * as MO from './motion.js';
 import { initAuton } from './autonui.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -30,22 +32,25 @@ function defaults() {
 
 /* ---------- renderer & scene ---------- */
 const vp = $('#vp'), canvas = $('#c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0x2a2c30);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+// soft studio reflections so aluminium, steel and plastic read as real materials
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(renderer), 0.04).texture;
 const persp = new THREE.PerspectiveCamera(38, 1, 0.1, 3000); persp.position.set(30, 24, 34);
 const ortho = new THREE.OrthographicCamera(-10, 10, 10, -10, -2000, 3000);
 let cam = persp;
 const orbit = new OrbitControls(cam, canvas);
 orbit.target.set(0, 5, 0); orbit.enableDamping = true; orbit.dampingFactor = 0.12;
 orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
-scene.add(new THREE.HemisphereLight(0xe6edff, 0x3a3d44, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 2.4); sun.position.set(30, 60, 25); sun.castShadow = true;
+scene.add(new THREE.HemisphereLight(0xe6edff, 0x3a3d44, 0.9));
+const sun = new THREE.DirectionalLight(0xfff6ea, 2.2); sun.position.set(30, 60, 25); sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 200 }); sun.shadow.bias = -0.0005;
 scene.add(sun);
 const fill = new THREE.DirectionalLight(0xbcd0ff, 0.7); fill.position.set(-30, 20, -20); scene.add(fill);
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.28 }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.35 }));
 ground.receiveShadow = true; scene.add(ground);
 const grid1 = new THREE.GridHelper(96, 96, 0x3c4047, 0x33363c); grid1.position.y = 0.002; scene.add(grid1);
 const grid2 = new THREE.GridHelper(96, 8, 0x4d525a, 0x4d525a); grid2.position.y = 0.004; scene.add(grid2);
@@ -84,11 +89,64 @@ function sync() {
     let m = meshes.get(p.id); const key = P.meshKey(p);
     if (!m || m.userData.key !== key) { if (m) { group.remove(m); m.material.dispose(); } m = P.makeMesh(p); m.userData = { id: p.id, key }; group.add(m); meshes.set(p.id, m); }
     m.position.fromArray(p.pos); m.quaternion.fromArray(p.quat); m.material.wireframe = wire;
+    if (p.kind === 'string') { m.position.set(0, 0, 0); m.quaternion.identity(); }
     m.visible = !p.hidden && (buildStep < 0 || order.indexOf(p.id) <= buildStep);
     m.updateMatrixWorld();
   }
+  for (const p of parts) if (p.kind === 'string') stringMesh(p);
+  $('#empty').hidden = parts.length > 0;
   paint();
 }
+/* ---------- strings: rope and rubber bands run between points on parts ---------- */
+const anchorWorld = (a, matOf = id => meshes.get(id)?.matrixWorld) => { const M = matOf(a.partId); return M ? new V(...a.local).applyMatrix4(M) : null; };
+function stringPts(p, matOf) { return p.params.anchors.map(a => anchorWorld(a, matOf)).filter(Boolean); }
+function stringMesh(p, matOf) {
+  const m = meshes.get(p.id); if (!m) return;
+  const pts = stringPts(p, matOf), T = P.STRINGS[p.params.type] || P.STRINGS.rope;
+  if (pts.length < 2) { m.visible = false; return; }
+  const path = new THREE.CurvePath(); for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
+  const g = new THREE.TubeGeometry(path, Math.max(8, (pts.length - 1) * 6), T.r * Math.min(2, 0.7 + 0.3 * (p.params.count || 1)), 8, false);
+  const c = new THREE.Color(T.color), col = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < col.length; i += 3) c.toArray(col, i);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (m.geometry.userData.str) m.geometry.dispose(); g.userData.str = true; m.geometry = g;
+  m.material.metalness = 0; m.material.roughness = 0.9;
+}
+const strLen = (p, matOf) => { const pts = stringPts(p, matOf); let L = 0; for (let i = 1; i < pts.length; i++) L += pts[i].distanceTo(pts[i - 1]); return L; };
+let stringing = null;
+function stringAnchor(h) {
+  if (!h) return null;
+  const p = partById(h.id); if (p.kind === 'string') return null;
+  const m = meshes.get(h.id), inv = m.matrixWorld.clone().invert();
+  const hole = P.holeAt(p, h.point.clone().applyMatrix4(inv), h.n.clone().transformDirection(inv));
+  const local = hole ? new V(...hole.p) : h.point.clone().applyMatrix4(inv);
+  return { partId: h.id, local: local.toArray().map(r4) };
+}
+function stringDraw(cur) {
+  if (stringing.g) { overlay.remove(stringing.g); stringing.g.geometry.dispose(); }
+  const pts = stringing.pts.map(a => anchorWorld(a)); if (cur) pts.push(cur);
+  if (!pts.length) return;
+  const g = new THREE.BufferGeometry().setFromPoints(pts.length > 1 ? pts : [pts[0], pts[0]]);
+  stringing.g = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xf0b429, depthTest: false })); stringing.g.renderOrder = 12; overlay.add(stringing.g);
+  for (const q of pts.slice(0, stringing.pts.length)) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), new THREE.MeshBasicMaterial({ color: 0xf0b429, depthTest: false })); d.position.copy(q); d.renderOrder = 12; stringing.g.add(d); }
+  const L = pts.reduce((a, q, i) => i ? a + q.distanceTo(pts[i - 1]) : 0, 0);
+  hint(stringing.pts.length ? `String: ${stringing.pts.length} point${stringing.pts.length > 1 ? 's' : ''}, ${L.toFixed(1)}" long. Click more points, then Enter (or click the last point again) to finish. Backspace undoes a point.` : HINTS.string);
+}
+function stringClick(h) {
+  if (!stringing) stringing = { pts: [] };
+  const a = stringAnchor(h);
+  if (!a) return toast('Click on a part to fix the string there');
+  const last = stringing.pts[stringing.pts.length - 1];
+  if (last && anchorWorld(last).distanceTo(anchorWorld(a)) < 0.15) return stringFinish();
+  stringing.pts.push(a); stringDraw();
+}
+function stringFinish() {
+  if (!stringing || stringing.pts.length < 2) { toast('A string needs at least 2 points'); return; }
+  const p = { id: uid(), kind: 'string', params: { type: 'rope', count: 1, anchors: stringing.pts }, pos: [0, 0, 0], quat: [0, 0, 0, 1], name: uniqueName('String'), mass: null };
+  stringCancel();
+  $('#empty').hidden = parts.length > 0; act(() => parts.push(p)); setTool('select'); select([p.id]); openTab('right', 'props');
+  toast('String added. Make it a rubber band in Properties.');
+}
+function stringCancel() { if (stringing?.g) { overlay.remove(stringing.g); } stringing = null; }
 function paint() {
   const order = buildStep >= 0 ? buildOrder() : null;
   for (const [id, m] of meshes) {
@@ -100,7 +158,7 @@ function paint() {
 }
 const partById = id => parts.find(p => p.id === id);
 function items() {
-  return parts.filter(p => !p.hidden).map(p => { const m = meshes.get(p.id); m.updateMatrixWorld(); return { p, m: m.matrixWorld.clone(), box: new THREE.Box3().setFromObject(m) }; });
+  return parts.filter(p => !p.hidden && p.kind !== 'string').map(p => { const m = meshes.get(p.id); m.updateMatrixWorld(); if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); return { p, m: m.matrixWorld.clone(), box: new THREE.Box3().setFromObject(m), lb: m.geometry.boundingBox }; });
 }
 
 /* ---------- history ---------- */
@@ -112,10 +170,11 @@ function undo() { if (!undoS.length) return toast('Nothing to undo'); redoS.push
 function redo() { if (!redoS.length) return toast('Nothing to redo'); undoS.push(snapshot()); restore(redoS.pop()); }
 let saveT;
 function changed() {
-  ver++; checkSel = null;
+  ver++; checkSel = null; if (mo?.posed || moPlay) { if (moPlay) { cancelAnimationFrame(moPlay.raf); moPlay = null; } mo.posed = false; } moTrace.clear();
   clearFea(); sync(); gizmo(); renderOutliner(); renderProps(); renderMass(); renderStressPanel(); renderDrive(); renderArm();
   if (!$('#pane-build').hidden) renderBuild();
   if (!$('#pane-check').hidden) renderCheck();
+  if (!$('#pane-motion').hidden) renderMotion();
   drawOverlays(); status();
   clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(project())); } catch { } }, 300);
 }
@@ -144,7 +203,7 @@ function select(ids, add = false) {
   paint(); gizmo(); renderOutliner(); renderProps(); status();
 }
 function gizmo() {
-  const prim = sel.length ? meshes.get(sel[sel.length - 1]) : null;
+  const prim = sel.length && partById(sel[sel.length - 1])?.kind !== 'string' ? meshes.get(sel[sel.length - 1]) : null;
   if (prim && (tool === 'move' || tool === 'rotate') && buildStep < 0) {
     pivot.position.copy(prim.position);
     pivot.quaternion.copy($('#space').value === 'local' ? prim.quaternion : new THREE.Quaternion());
@@ -158,10 +217,14 @@ tc.addEventListener('dragging-changed', e => {
   orbit.enabled = !e.value;
   if (e.value) {
     pushUndo(); pivot.updateMatrixWorld();
-    drag = { inv: pivot.matrixWorld.clone().invert(), start: sel.map(id => { const m = meshes.get(id); m.updateMatrix(); return [id, m.matrix.clone()]; }) };
+    const hw = hardwareOf(sel.filter(id => partById(id)?.kind !== 'string'));
+    const ids = [...new Set([...sel.filter(id => partById(id)?.kind !== 'string'), ...hw.carry])];
+    drag = { inv: pivot.matrixWorld.clone().invert(), ids, touched: hw.touched, start: ids.map(id => { const m = meshes.get(id); m.updateMatrix(); return [id, m.matrix.clone()]; }) };
   } else if (drag) {
-    for (const id of sel) { const p = partById(id); p.pos = p.pos.map(r4); p.quat = p.quat.map(v => Math.round(v * 1e6) / 1e6); }
-    drag = null; justDragged = true; changed();
+    for (const id of drag.ids) { const p = partById(id); p.pos = p.pos.map(r4); p.quat = p.quat.map(v => Math.round(v * 1e6) / 1e6); }
+    const moved = drag.ids, touched = drag.touched; drag = null; justDragged = true;
+    const loose = unbolted(touched); if (loose.size) parts = parts.filter(p => !loose.has(p.id) && !loose.has(p.link));
+    changed(); afterDrop(moved, loose.size ? `Unbolted ${loose.size} screw${loose.size > 1 ? 's' : ''}. ` : '');
   }
 });
 tc.addEventListener('objectChange', () => {
@@ -173,10 +236,11 @@ tc.addEventListener('objectChange', () => {
     const m = meshes.get(id), p = partById(id); m.position.copy(pos); m.quaternion.copy(q); m.updateMatrixWorld();
     p.pos = pos.toArray(); p.quat = q.toArray();
   }
+  for (const p of parts) if (p.kind === 'string') stringMesh(p);
   drawOverlays(); renderXform();
 });
 function setTool(t) {
-  cancelModes(); tool = t; mate = null; if (t !== 'measure') clearMeasure();
+  cancelModes(); tool = t; if (t === 'sketch' || t === 'string') $('#empty').hidden = true; mate = null; if (t !== 'measure') clearMeasure();
   $$('#tools button[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t));
   gizmo(); hint();
 }
@@ -189,6 +253,7 @@ const HINTS = {
   load: 'Click a structural part where a force acts. Edit its size and direction under Analyze, then Stress.',
   bolt: 'Bolt: hover over a hole and click to fit a screw and nut. Shift+B bolts every overlap automatically.',
   sketch: 'Sketch plastic: click a face (or the floor) to start drawing on it.',
+  string: 'String: click points on parts to run rope or a rubber band between them. Points snap to holes.',
 };
 let mate = null;
 function hint(t) { $('#hint').textContent = t || (tool === 'mate' && mate ? 'Now click the face it should sit against.' : HINTS[tool]); }
@@ -218,7 +283,7 @@ canvas.addEventListener('pointerup', e => {
 });
 let hovReq = false;
 canvas.addEventListener('pointermove', e => {
-  if (!e.buttons) { if (place) placeMove(e); else if (tool === 'bolt') boltMove(e); else if (sketch) { sketch.cur = sketchUV(e); drawSketch(); } }
+  if (!e.buttons) { if (place) placeMove(e); else if (tool === 'bolt') boltMove(e); else if (sketch) { sketch.cur = sketchUV(e); drawSketch(); } else if (stringing?.pts.length) { const h = pick(e), a = h && stringAnchor(h); stringDraw(a ? anchorWorld(a) : null); } }
   if (hovReq || drag || e.buttons) return; hovReq = true;
   requestAnimationFrame(() => { hovReq = false; const h = pick(e); const id = h ? h.id : null; if (id !== hover) { hover = id; paint(); canvas.style.cursor = id ? 'pointer' : ''; } });
 });
@@ -228,6 +293,7 @@ function click(e, h) {
   if (place) return placeCommit(e.shiftKey);
   if (tool === 'bolt') return boltClick(h);
   if (tool === 'sketch') return sketchClick(h, e);
+  if (tool === 'string') return stringClick(h);
   if (tool === 'measure') return measureClick(h);
   if (tool === 'load') {
     if (!h) return;
@@ -265,6 +331,7 @@ function doMate(a, b) {
   corr.applyQuaternion(mb.quaternion);
   act(() => { for (const id of ids) { const p = partById(id), m = meshes.get(id); p.pos = m.position.clone().sub(piv).applyQuaternion(Q).add(piv).add(t).add(corr).toArray().map(r4); p.quat = Q.clone().multiply(m.quaternion).toArray(); } });
   toast(`Joined ${partById(a.id).name} to ${partById(b.id).name}`);
+  afterDrop(ids, `Joined ${partById(a.id).name} to ${partById(b.id).name}. `);
 }
 
 /* ---------- measure ---------- */
@@ -311,6 +378,7 @@ function latticeSnap(h, point) {
 let place = null;
 function startPlace(i) {
   cancelModes();
+  $('#empty').hidden = true;   // get the welcome card out of the way while placing
   const L = P.LIB[i];
   if (L.kind === 'plastic') { setTool('sketch'); return; }
   place = { p: { kind: L.kind, params: structuredClone(L.params) }, name: L.name, yaw: 0, tilt: 0, pose: null };
@@ -345,6 +413,7 @@ function placeCommit(keep) {
   const p = { id: uid(), kind: place.p.kind, params: structuredClone(place.p.params), pos: place.pose.pos.toArray().map(r4), quat: place.pose.quat.toArray(), name: uniqueName(place.name), mass: null };
   act(() => parts.push(p));
   if (!keep) { cancelModes(); select([p.id]); }
+  afterDrop([p.id]);
 }
 function placeLength(d) {
   const pr = place.p.params;
@@ -396,7 +465,7 @@ function boltParts(b) {
   const n = { id: uid(), kind: 'nut', params: {}, pos: b.wp.clone().addScaledVector(b.wn, -b.grip).toArray().map(r4), quat, name: '', mass: null, link: s.id };
   return [s, n];
 }
-function pushNamed(list) { for (const p of list) { p.name = uniqueName(p.kind === 'screw' ? 'Screw' : 'Nut'); parts.push(p); } }
+function pushNamed(list) { for (const p of list) { p.name = uniqueName(p.kind === 'screw' ? (p.params.pivot ? 'Pivot' : 'Screw') : 'Nut'); parts.push(p); } }
 function boltMove(e) {
   const b = boltAt(pick(e));
   if (boltPrev) { scene.remove(boltPrev); boltPrev.traverse(o => o.material?.dispose()); boltPrev = null; }
@@ -416,11 +485,44 @@ function boltClick(h) {
 
 /* ---------- auto-bolt: find overlapping metal and bolt shared holes ---------- */
 function autoBolt() {
-  const pool = parts.filter(p => !p.hidden && P.holePlates(p).length), only = sel.length ? new Set(sel) : null;
+  const r = findBolts(sel.length ? new Set(sel) : null);
+  if (!r.added.length) return toast('No overlapping holes to bolt. Lay parts flat on each other so their holes line up.');
+  act(() => pushNamed(r.added));
+  toast(boltMsg(r));
+}
+const boltMsg = r => [r.screws ? `${r.screws} screw${r.screws > 1 ? 's' : ''}` : '', r.pivots ? `${r.pivots} pivot${r.pivots > 1 ? 's' : ''} (one shared hole)` : ''].filter(Boolean).join(' and ') + ' added';
+// Bolt parts right after they are dropped, joined or moved, if Auto-bolt is on. Same undo step as the move.
+function afterDrop(ids, pre = '') {
+  if (!$('#autoB').checked) { if (pre) toast(pre.trim()); return; }
+  const r = findBolts(new Set(ids));
+  if (!r.added.length) { if (pre) toast(pre.trim()); return; }
+  pushNamed(r.added); changed(); toast(pre + boltMsg(r) + '. Ctrl+Z undoes.');
+}
+// Screws that sit wholly inside the moving parts go with them; screws joining them to the rest may come loose.
+function hardwareOf(ids) {
+  const set = new Set(ids), its = items(), solids = its.filter(i => !P.isHardware(i.p.kind) && i.p.kind !== 'spacer'), carry = [], touched = [];
+  for (const it of its) {
+    if (it.p.kind !== 'screw' || set.has(it.p.id)) continue;
+    const ps = MO.pierced(it, solids).map(s => s.p.id);
+    if (ps.length && ps.every(id => set.has(id))) { carry.push(it.p.id); parts.filter(n => n.link === it.p.id).forEach(n => carry.push(n.id)); }
+    else if (ps.some(id => set.has(id))) touched.push(it.p.id);
+  }
+  return { carry, touched };
+}
+function unbolted(ids) {
+  const out = new Set(); if (!ids.length) return out;
+  const its = items(), solids = its.filter(i => !P.isHardware(i.p.kind) && i.p.kind !== 'spacer');
+  for (const id of ids) { const it = its.find(i => i.p.id === id); if (it && MO.pierced(it, solids).length < 2) out.add(id); }
+  return out;
+}
+function findBolts(only) {
+  const pool = parts.filter(p => !p.hidden && P.holePlates(p).length);
   const plates = [];
   for (const p of pool) { const mesh = meshes.get(p.id); mesh.updateMatrixWorld(); const box = new THREE.Box3().setFromObject(mesh).expandByScalar(0.03); for (const pl of P.holePlates(p)) plates.push({ p, m: mesh.matrixWorld.clone(), pl, box }); }
-  const added = []; const done = [];
-  const already = (wp, wn) => screwNear(wp, wn) || done.some(([q, n]) => Math.abs(n.dot(wn)) > 0.98 && q.clone().sub(wp).sub(n.clone().multiplyScalar(q.clone().sub(wp).dot(n))).length() < 0.1);
+  const added = []; const done = []; let pivots = 0;
+  const shafts = parts.filter(q => q.kind === 'shaft' && !q.hidden).map(q => ({ o: new V(...q.pos), d: new V(1, 0, 0).applyQuaternion(new THREE.Quaternion(...q.quat)), len: +q.params.len }));
+  const shaftIn = (wp, wn) => shafts.some(s => { if (Math.abs(s.d.dot(wn)) < 0.98) return false; const r = wp.clone().sub(s.o), t = r.dot(s.d); return t > -0.3 && t < s.len + 0.3 && r.sub(s.d.clone().multiplyScalar(t)).length() < 0.15; });
+  const already = (wp, wn) => screwNear(wp, wn) || shaftIn(wp, wn) || done.some(([q, n]) => Math.abs(n.dot(wn)) > 0.98 && q.clone().sub(wp).sub(n.clone().multiplyScalar(q.clone().sub(wp).dot(n))).length() < 0.1);
   const axV = a => new V(a === 'x' ? 1 : 0, a === 'y' ? 1 : 0, a === 'z' ? 1 : 0);
   for (let i = 0; i < plates.length; i++) for (let j = 0; j < plates.length; j++) {
     const A = plates[i], B = plates[j];
@@ -443,6 +545,7 @@ function autoBolt() {
     }
     if (!shared.length) continue;
     let pick2 = [shared[0]];
+    const pivot = shared.length === 1 && A.p.kind !== 'plastic' && B.p.kind !== 'plastic';
     if (shared.length > 1) {
       let best = [0, 0, -1];
       for (let a = 0; a < shared.length; a++) for (let b = a + 1; b < shared.length; b++) { const d = shared[a].distanceTo(shared[b]); if (d > best[2]) best = [a, b, d]; }
@@ -451,15 +554,15 @@ function autoBolt() {
     }
     for (const v of pick2) {
       v.setComponent('xyz'.indexOf(ax), outer);
-      const wp = v.clone().applyMatrix4(A.m), wn = axV(ax).multiplyScalar(sign).transformDirection(A.m).normalize();
+      let wp = v.clone().applyMatrix4(A.m), wn = axV(ax).multiplyScalar(sign).transformDirection(A.m).normalize();
+      if (wn.y < -0.3) { wp = wp.addScaledVector(wn, -stackDepth(wp, wn)); wn.negate(); }   // screw heads on top, nuts underneath
       if (already(wp, wn)) continue;
-      const grip = stackDepth(wp, wn);
-      added.push(...boltParts({ wp, wn, grip, len: P.screwFor(grip) })); done.push([wp, wn]);
+      const grip = stackDepth(wp, wn), bp = boltParts({ wp, wn, grip, len: P.screwFor(grip) });
+      if (pivot) { bp[0].params.pivot = 1; pivots++; }
+      added.push(...bp); done.push([wp, wn]);
     }
   }
-  if (!added.length) return toast('No overlapping holes to bolt. Lay parts flat on each other so their holes line up.');
-  act(() => pushNamed(added));
-  toast(`Added ${added.length / 2} screw${added.length > 2 ? 's' : ''} with nuts`);
+  return { added, pivots, screws: added.length / 2 - pivots };
 }
 
 /* ---------- sketch tool: draw a polycarbonate outline on a face ---------- */
@@ -533,6 +636,7 @@ function cancelModes() {
   if (place) { scene.remove(place.ghost); place.ghost.material.dispose(); place = null; }
   if (boltPrev) { scene.remove(boltPrev); boltPrev = null; }
   if (sketch) { scene.remove(sketch.g); sketch = null; $('#mlabel').hidden = true; }
+  stringCancel();
   $('#quick').hidden = true; hint();
 }
 function changeLength(d) {
@@ -551,7 +655,7 @@ function addPart(i, at) {
   const st = +$('#snapT').value || 0.5, sn = v => Math.round(v / st) * st;
   const x = at ? at.x : orbit.target.x, z = at ? at.z : orbit.target.z, y = at ? at.y : 0;
   p.pos = [sn(x), r4(y - bb.min.y), sn(z)];
-  act(() => parts.push(p)); select([p.id]); setTool('move');
+  act(() => parts.push(p)); select([p.id]); setTool('move'); afterDrop([p.id]);
 }
 function duplicate() {
   if (!sel.length) return;
@@ -561,12 +665,16 @@ function duplicate() {
 }
 function del() {
   if (!sel.length) return; const ids = new Set(sel); parts.forEach(p => { if (p.link && ids.has(p.link)) ids.add(p.id); }); const k = ids.size;
-  sel = []; act(() => { parts = parts.filter(p => !ids.has(p.id)); loads = loads.filter(l => !ids.has(l.partId)); });
+  sel = []; act(() => {
+    parts = parts.filter(p => !ids.has(p.id)); loads = loads.filter(l => !ids.has(l.partId));
+    for (const s of parts.filter(p => p.kind === 'string')) s.params.anchors = s.params.anchors.filter(a => !ids.has(a.partId));
+    parts = parts.filter(p => p.kind !== 'string' || p.params.anchors.length >= 2);
+  });
   select([]); toast(`Deleted ${k} part${k > 1 ? 's' : ''}. Ctrl+Z brings ${k > 1 ? 'them' : 'it'} back.`);
 }
 function mirror() {
   if (!sel.length) return;
-  const n = sel.map(id => P.mirrorPart(partById(id), uid()));
+  const n = sel.filter(id => partById(id).kind !== 'string').map(id => P.mirrorPart(partById(id), uid()));
   act(() => parts.push(...n)); select(n.map(p => p.id)); toast('Mirrored across the centre line (x = 0)');
 }
 function dropToFloor() {
@@ -686,7 +794,7 @@ function setMode(m) {
   $$('.modes button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === m));
   $$('#right .tabs button').forEach(b => b.hidden = !b.dataset.modes.split(' ').includes(m));
   $('#auton').hidden = m !== 'auton';
-  cancelModes(); setTool('select');
+  cancelModes(); setTool('select'); motionRest();
   if (m === 'check') openTab('right', 'check');
   if (m === 'build') { const cur = $('#right .tabs button[aria-selected=true]'); if (!cur || cur.hidden) openTab('right', 'props'); if (checkSel) { checkSel = null; clearFea(); } }
   frontArrow.visible = m === 'check' && !!rcCache && !rcCache.empty;
@@ -816,6 +924,151 @@ function autonBot() {
 }
 const auton = initAuton({ getBot: autonBot, store: () => settings.auton, save, copyText });
 
+/* ---------- motion: turn a motor, see everything that follows ---------- */
+let mo = null, moPlay = null;
+const moTrace = new THREE.Group(); overlay.add(moTrace);
+function motionState() {
+  if (mo && mo.ver === ver) return mo;
+  motionRest();
+  const its = items(), mech = MO.build(its, A);
+  const drivers = mech.drivers.filter((d, i, a) => a.findIndex(x => x.motor === d.motor) === i);
+  const order = { lift: 0, other: 1, intake: 2, drive: 3 };
+  drivers.sort((a, b) => (order[a.motor.p.params.role] ?? 4) - (order[b.motor.p.params.role] ?? 4));
+  mo = { ver, its, mech, drivers, driver: null, res: null, an: null, idx: 0 };
+  const pick = drivers.find(d => d.motor.p.id === settings.motor) || drivers[0];
+  if (pick) runMotion(pick);
+  return mo;
+}
+function moStrings() {
+  const rest = new Map(mo.its.map(i => [i.p.id, i.m]));
+  return parts.filter(p => p.kind === 'string' && !p.hidden).map(p => ({ p, pts: P0 => p.params.anchors.map(a => {
+    const M = rest.get(a.partId); if (!M) return null;
+    const b = mo.mech.partBody.get(a.partId) ?? mo.mech.rider.get(a.partId), ps = b == null ? null : P0(b);
+    const w = new V(...a.local).applyMatrix4(M); return ps ? w.applyQuaternion(ps.q).add(ps.t) : w;
+  }).filter(Boolean) }));
+}
+function runMotion(d) {
+  mo.driver = d; settings.motor = d.motor.p.id;
+  const strings = moStrings();
+  mo.res = MO.sweep(mo.mech, d, { strings });
+  mo.an = mo.res.ok && mo.res.frames.length > 1 ? MO.analyze(mo.mech, d, mo.res, { strings, motorsLike: dr => mo.its.filter(i => i.p.kind === 'motor' && i.p.params.role === dr.motor.p.params.role && mo.mech.drivers.some(x => x.motor === i && x.B !== x.A)) }) : null;
+  mo.idx = mo.res.frames.findIndex(f => f.θ === 0);
+  // path of the point that travels furthest
+  moTrace.clear();
+  if (mo.an?.curve.length > 1 && mo.an.curve[0].tip) {
+    const g = new THREE.BufferGeometry().setFromPoints(mo.an.curve.map(c => c.tip));
+    const l = new THREE.Line(g, new THREE.LineDashedMaterial({ color: 0xf0b429, dashSize: 0.5, gapSize: 0.3, depthTest: false })); l.computeLineDistances(); l.renderOrder = 10; moTrace.add(l);
+  }
+}
+function motionPose(i) {
+  if (!mo?.res?.frames.length) return;
+  mo.idx = Math.max(0, Math.min(mo.res.frames.length - 1, i));
+  const f = mo.res.frames[mo.idx], M = new THREE.Matrix4(), mats = new Map();
+  for (const it of mo.its) {
+    const b = mo.mech.partBody.get(it.p.id) ?? mo.mech.rider.get(it.p.id), ps = b == null ? null : f.poses.get(b), m = meshes.get(it.p.id);
+    if (!m) continue;
+    const W = ps ? M.compose(ps.t, ps.q, new V(1, 1, 1)).clone().multiply(it.m) : it.m;
+    W.decompose(m.position, m.quaternion, new V()); m.updateMatrixWorld(); mats.set(it.p.id, m.matrixWorld);
+  }
+  for (const p of parts) if (p.kind === 'string') stringMesh(p, id => mats.get(id) || meshes.get(id)?.matrixWorld);
+  mo.posed = mo.idx !== mo.res.frames.findIndex(x => x.θ === 0);
+  const el = $('#mo-ang'); if (el) { el.textContent = `${Math.round(f.θ * 180 / Math.PI)}° (${(f.θ / (2 * Math.PI)).toFixed(2)} turns)`; $('#mo-t').value = mo.idx; }
+  const c = mo.an?.curve[mo.idx]; const tv = $('#mo-tq'); if (tv && c) tv.textContent = `${Math.round(Math.abs(c.tg) / mo.an.cap * 100)}%${mo.an.bands ? `, ${Math.round(Math.abs(c.tg + c.tb) / mo.an.cap * 100)}% with bands` : ''}`;
+  const cur = $('#mo-cur'); if (cur && mo.an) cur.setAttribute('x1', cur.dataset.x0 * 1 + mo.idx / Math.max(1, mo.res.frames.length - 1) * cur.dataset.w), cur.setAttribute('x2', cur.getAttribute('x1'));
+}
+function motionRest() {
+  if (moPlay) { cancelAnimationFrame(moPlay.raf); moPlay = null; }
+  moTrace.clear();
+  if (mo?.posed) { mo.posed = false; sync(); }
+}
+function motionPlay() {
+  if (moPlay) { cancelAnimationFrame(moPlay.raf); moPlay = null; renderMotionBtn(); return; }
+  if (!mo?.res?.frames.length) return;
+  moPlay = { dir: mo.idx >= mo.res.frames.length - 1 ? -1 : 1, last: performance.now(), acc: 0 };
+  const n = mo.res.frames.length, per = Math.max(8, n / 3);   // about three seconds end to end
+  const step = now => {
+    if (!moPlay) return;
+    moPlay.acc += (now - moPlay.last) / 1000 * per; moPlay.last = now;
+    let i = mo.idx; while (moPlay.acc >= 1) { moPlay.acc--; i += moPlay.dir; if (i >= n - 1 || i <= 0) { moPlay.dir *= -1; i = Math.max(0, Math.min(n - 1, i)); } }
+    motionPose(i); moPlay.raf = requestAnimationFrame(step);
+  };
+  moPlay.raf = requestAnimationFrame(step); renderMotionBtn();
+}
+const renderMotionBtn = () => { const b = $('#mo-play'); if (b) b.textContent = moPlay ? 'Pause' : 'Play'; };
+const STOPS = { floor: 'hits the floor', lock: 'the linkage locks: it can’t go further without bending', rope: 'the string goes tight', turns: 'no stop found within 10 motor turns', spin: 'turns all the way round: no hard stop' };
+function stopText(st) {
+  if (!st) return '';
+  if (st.what === 'part') return `${esc(partById(st.a)?.name || 'a part')} hits ${esc(partById(st.b)?.name || 'a part')}`;
+  if (st.what === 'floor') return `${esc(partById(st.a)?.name || 'a part')} hits the floor`;
+  if (st.what === 'rope') return `${esc(partById(st.id)?.name || 'a string')} goes tight`;
+  return STOPS[st.what] || st.what;
+}
+function renderMotion() {
+  const el = $('#motion'); if (!el) return;
+  if (!parts.length) { el.innerHTML = '<h2>Motion</h2><p class="sec">Build something first.</p>'; return; }
+  const S = motionState(), d = S.driver;
+  const guide = `<h3>How to make things move</h3>
+    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">1</b><span style="text-align:left">Put a shaft through a motor. Gears and wheels on that shaft turn with it.</span></div>
+    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">2</b><span style="text-align:left">Run the shaft through the frame: it spins there like in a bearing.</span></div>
+    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">3</b><span style="text-align:left">For a linkage, overlap two bars at <b>one</b> hole: Auto-bolt makes it a pivot. Two or more shared holes bolt solid.</span></div>
+    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">4</b><span style="text-align:left">Rubber bands (String tool, S) are counted in the torque.</span></div>`;
+  if (!S.drivers.length) { el.innerHTML = `<h2>Motion</h2><p class="sec">No motor has a shaft in it yet, so nothing can turn.</p>${guide}`; return; }
+  const opts = S.drivers.map(x => `<option value="${esc(x.motor.p.id)}"${x === d ? ' selected' : ''}>${esc(x.motor.p.name)} (${esc(x.motor.p.params.role)}, ${x.motor.p.params.cart} rpm)</option>`).join('');
+  let body = '';
+  if (!S.res.ok) {
+    const chain = MO.whyJoined(S.mech, d.motor.p.id, d.shaft.p.id);
+    body = `<div class="chk"><i class="bad">✕</i><div><b>${esc(d.shaft.p.name)} can’t turn: it is locked to the frame.</b>${chain.length ? `<br><span class="muted">${chain.map(c => esc(`${partById(c.a)?.name} → ${partById(c.b)?.name}: ${c.reason}`)).join('<br>')}</span>` : ''}</div></div>
+      <p class="note">Move the parts apart, or set the screw that locks them to Pivot in Properties.</p>`;
+  } else if (!S.an) {
+    body = '<p class="note">This motor’s shaft turns, but nothing is attached to it.</p>';
+  } else {
+    const a = S.an, n = S.res.frames.length, turns = a.span / (2 * Math.PI), pk = a.peakG / a.cap, pkb = a.peakB / a.cap;
+    const cls = x => x < 0.5 ? 'ok' : x < 0.85 ? 'warn' : 'bad';
+    body = `<div class="mcard"><b>${esc(a.kind.name)}</b><p>${esc(a.kind.text)}</p></div>
+      <div class="mplay"><button class="btn pri" id="mo-play">Play</button><input type="range" id="mo-t" min="0" max="${n - 1}" step="1" value="${S.idx}" aria-label="Motor position"><button class="btn" id="mo-home" title="Back to the built position">Reset</button></div>
+      <div class="rowi"><span>Motor angle</span><span id="mo-ang">0°</span></div>
+      <div class="rowi"><span>Holding torque here</span><span id="mo-tq">—</span></div>
+      <div class="figs">
+        <div class="fig"><b>${a.rise.toFixed(1)}"</b><span>${esc(a.topPart?.p.name || 'tip')} rises</span></div>
+        <div class="fig"><b>${Math.abs(turns).toFixed(2)}</b><span>motor turns, end to end</span></div>
+        <div class="fig"><b>${a.tFull.toFixed(2)} s</b><span>end to end at ${d.motor.p.params.cart} rpm (loaded)</span></div>
+        <div class="fig"><b class="${cls(pk)}">${Math.round(pk * 100)}%</b><span>peak holding torque${a.bands ? `, <b class="${cls(pkb)}">${Math.round(pkb * 100)}%</b> with bands` : ''}</span></div>
+      </div>
+      <div class="mstop"><b>One way</b><span>${stopText(S.res.stops.plus)}</span></div>
+      <div class="mstop"><b>Other way</b><span>${stopText(S.res.stops.minus)}</span></div>
+      <h3>Torque to hold it</h3>
+      <div class="chart" id="mo-chart"></div>
+      <div class="lg2"><span><i style="background:#4c8dff"></i>gravity</span>${a.bands ? '<span><i style="background:#3fb86b"></i>with rubber bands</span>' : ''}<span><i style="background:#ff5c5c"></i>${a.motors.length} motor${a.motors.length > 1 ? 's' : ''} at stall</span></div>
+      ${a.bands && pkb > pk * 1.3 && pkb > 0.15 ? '<p class="note warn">The rubber bands pull harder than gravity: the motors now work to hold the lift down. Use fewer or weaker bands, or anchor them closer to the pivot.</p>' : ''}
+      <p class="note">${(a.bands ? pkb : pk) > 0.85 ? 'The motors can barely hold this. Gear it down more, add a motor, or add rubber bands (String tool) pulling the lift up.' : (a.bands ? pkb : pk) > 0.5 ? 'Holds, but the motors will run hot when holding for long. Rubber bands help.' : 'The motors hold this easily.'} Uses the model’s masses and the ${d.motor.p.params.cart} rpm cartridge stall torque, without a game object.</p>`;
+  }
+  el.innerHTML = `<h2>Motion</h2><p class="sec">Pick a motor. The app turns it and works out everything that moves with it, until something hits.</p>
+    <div class="f"><label for="mo-m">Motor</label><select id="mo-m">${opts}</select></div>${body}
+    <details><summary class="link" style="cursor:pointer;margin-top:12px">How the app reads your mechanism</summary>${guide}
+    <p class="note">${S.mech.bodies.size} rigid groups, ${S.mech.hinges.length} hinges, ${S.mech.gears.length} gear meshes found.</p></details>`;
+  if (S.an) drawMoChart(); motionPose(S.idx);
+}
+function drawMoChart() {
+  const box = $('#mo-chart'), a = mo.an; if (!box) return;
+  const W = Math.max(260, box.clientWidth || 300), H = 150, pl = 34, pr = 8, pt = 8, pb = 22;
+  const xs = a.curve.map(c => c.θ * 180 / Math.PI), x0 = Math.min(...xs), x1 = Math.max(...xs) || 1;
+  const ys = a.curve.flatMap(c => [Math.abs(c.tg), Math.abs(c.tg + c.tb)]).concat(a.cap * 1.05), ym = Math.max(...ys);
+  const X = v => pl + (v - x0) / (x1 - x0 || 1) * (W - pl - pr), Y = v => pt + (1 - v / ym) * (H - pt - pb);
+  const line = (f, col) => `<polyline fill="none" stroke="${col}" stroke-width="2" points="${a.curve.map((c, i) => `${X(xs[i]).toFixed(1)},${Y(f(c)).toFixed(1)}`).join(' ')}"/>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Holding torque against motor angle">
+    <line x1="${pl}" x2="${W - pr}" y1="${Y(a.cap)}" y2="${Y(a.cap)}" stroke="#ff5c5c" stroke-dasharray="4 3"/>
+    ${line(c => Math.abs(c.tg), '#4c8dff')}${a.bands ? line(c => Math.abs(c.tg + c.tb), '#3fb86b') : ''}
+    <line id="mo-cur" data-x0="${pl}" data-w="${W - pl - pr}" x1="${pl}" x2="${pl}" y1="${pt}" y2="${H - pb}" stroke="#fff" stroke-opacity=".6"/>
+    <text x="${pl - 4}" y="${Y(a.cap) + 4}" text-anchor="end">${a.cap.toFixed(1)}</text><text x="${pl - 4}" y="${H - pb}" text-anchor="end">0</text>
+    <text x="${pl}" y="${H - 6}">${Math.round(x0)}°</text><text x="${W - pr}" y="${H - 6}" text-anchor="end">${Math.round(x1)}° motor</text></svg>`;
+}
+$('#motion').addEventListener('input', e => { if (e.target.id === 'mo-t') { if (moPlay) motionPlay(); motionPose(+e.target.value); } });
+$('#motion').addEventListener('change', e => { if (e.target.id === 'mo-m') { const d = mo.drivers.find(x => x.motor.p.id === e.target.value); if (d) { motionRest(); runMotion(d); save(); renderMotion(); } } });
+$('#motion').addEventListener('click', e => {
+  if (e.target.id === 'mo-play') motionPlay();
+  if (e.target.id === 'mo-home') { if (moPlay) motionPlay(); motionPose(mo.res.frames.findIndex(f => f.θ === 0)); }
+});
+
 /* ---------- panels ---------- */
 function openTab(side, name) {
   const root = side === 'left' ? '#left' : '#right';
@@ -825,6 +1078,7 @@ function openTab(side, name) {
     if (name !== 'build' && buildStep >= 0) { buildStep = -1; sync(); }
     if (name === 'build') renderBuild();
     if (name === 'check') renderCheck();
+    if (name === 'motion') renderMotion(); else motionRest();
     drawOverlays();
   }
   if (innerWidth <= 1000) $(root).classList.add('open');
@@ -840,13 +1094,17 @@ $$('.sub button').forEach(b => b.onclick = () => openSub(b.dataset.sub));
 // library
 function renderLib() {
   const q = $('#libq').value.trim().toLowerCase();
-  const cats = [...new Set(P.LIB.map(l => l.cat))];
+  const CAT = ['Structure', 'Motion', 'Wheels', 'Motors', 'Electronics', 'Pneumatics', 'Plastic', 'Hardware'];
+  const cats = [...new Set(P.LIB.map(l => l.cat))].sort((a, b) => (CAT.indexOf(a) + 1 || 99) - (CAT.indexOf(b) + 1 || 99));
   $('#lib').innerHTML = cats.map(c => {
     const its = P.LIB.map((l, i) => [l, i]).filter(([l]) => l.cat === c && (!q || (l.name + ' ' + c).toLowerCase().includes(q)));
     if (!its.length) return '';
-    return `<h3>${c}</h3><div class="libgrid">${its.map(([l, i]) => `<button class="li" draggable="true" data-i="${i}" title="Add ${esc(l.name)}">${thumbs[i] ? `<img src="${thumbs[i]}" alt="">` : '<span class="ph"></span>'}${esc(l.name)}</button>`).join('')}</div>`;
+    const open = q || (libOpen.has(c) ? true : !libClosed.has(c) && !c.startsWith('VEX parts'));
+    return `<details data-cat="${esc(c)}"${open ? ' open' : ''}><summary>${esc(c.replace('VEX parts: ', 'VEX models: '))}<small>${its.length}</small></summary><div class="libgrid">${its.map(([l, i]) => `<button class="li" draggable="true" data-i="${i}" title="Add ${esc(l.name)}">${thumbs[i] ? `<img src="${thumbs[i]}" alt="">` : '<span class="ph"></span>'}${esc(l.name)}</button>`).join('')}</div></details>`;
   }).join('') || '<p class="hint">No parts match.</p>';
 }
+const libOpen = new Set(), libClosed = new Set();
+$('#lib').addEventListener('toggle', e => { const c = e.target.dataset?.cat; if (!c || $('#libq').value) return; if (e.target.open) { libOpen.add(c); libClosed.delete(c); } else { libClosed.add(c); libOpen.delete(c); } }, true);
 $('#libq').oninput = renderLib;
 $('#lib').addEventListener('click', e => { const b = e.target.closest('.li'); if (b) { startPlace(+b.dataset.i); if (innerWidth <= 1000) $('#left').classList.remove('open'); } });
 $('#lib').addEventListener('dragstart', e => { const b = e.target.closest('.li'); if (b) e.dataTransfer.setData('text/plain', 'part:' + b.dataset.i); });
@@ -902,7 +1160,7 @@ function renderProps() {
     const its = items(), mp = its.length ? A.massProps(its) : null;
     el.innerHTML = `<h2>Design</h2><p class="sec">${parts.length} parts${mp ? ` · ${f1(mp.M)} kg (${f1(lb(mp.M))} lb)` : ''}</p>
       <h3>Shortcuts</h3>
-      ${[['Space', 'Quick add a part by name'], ['C', 'Place a C-channel'], ['R / T', 'While placing: turn / stand up'], ['[ / ]', 'Shorter / longer (Shift: 5 holes)'], ['B', 'Bolt tool'], ['Shift+B', 'Auto-bolt overlaps'], ['P', 'Sketch plastic'], ['Q / W / E', 'Select, move, rotate'], ['J', 'Joint: face onto face'], ['M', 'Measure'], ['L', 'Add a force'], ['Ctrl+D', 'Duplicate'], ['Shift+M', 'Mirror across centre'], ['Delete / X', 'Delete'], ['H / Alt+H', 'Hide / show all'], ['F', 'Fit to view'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Ctrl+Z', 'Undo'], ['Shift+A', 'Search parts']].map(([k, d]) => `<div class="rowi"><span>${d}</span><span>${k}</span></div>`).join('')}
+      ${[['Space', 'Quick add a part by name'], ['S', 'String: rope or rubber band'], ['C', 'Place a C-channel'], ['R / T', 'While placing: turn / stand up'], ['[ / ]', 'Shorter / longer (Shift: 5 holes)'], ['B', 'Bolt tool'], ['Shift+B', 'Auto-bolt overlaps'], ['P', 'Sketch plastic'], ['Q / W / E', 'Select, move, rotate'], ['J', 'Joint: face onto face'], ['M', 'Measure'], ['L', 'Add a force'], ['Ctrl+D', 'Duplicate'], ['Shift+M', 'Mirror across centre'], ['Delete / X', 'Delete'], ['H / Alt+H', 'Hide / show all'], ['F', 'Fit to view'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Ctrl+Z', 'Undo'], ['Shift+A', 'Search parts']].map(([k, d]) => `<div class="rowi"><span>${d}</span><span>${k}</span></div>`).join('')}
       <p class="note">Mouse: left-drag orbits, right-drag or middle-drag pans, scroll zooms. On touch, one finger orbits and two fingers pan and zoom.</p>`;
     return;
   }
@@ -916,7 +1174,20 @@ function renderProps() {
   const p = partById(sel[0]), K = P.KINDS[p.kind], e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion(...p.quat));
   const deg = r => Math.round(THREE.MathUtils.radToDeg(r) * 100) / 100;
   const auto = Math.round(K.mass(p.params) * 1000);
+  if (p.kind === 'string') {
+    const T = P.STRINGS[p.params.type] || P.STRINGS.rope, L = strLen(p), n = p.params.count || 1;
+    const st = T.k ? Math.max(0, 2 * L - T.rest) : 0, F = T.k ? T.k * n * st : 0;
+    el.innerHTML = `<h2>${esc(T.name)}</h2><p class="sec">${p.params.anchors.length} points, ${L.toFixed(2)}" along its path</p>
+      <div class="f"><label for="pf-name">Name</label><input id="pf-name" type="text" value="${esc(p.name)}"></div>
+      ${K.fields.map(f => fieldHTML(p, f)).join('')}
+      ${T.k ? `<div class="figs"><div class="fig"><b>${st > 0 ? '+' + st.toFixed(1) + '"' : 'slack'}</b><span>stretch (loop of ${T.rest}")</span></div><div class="fig"><b>${F.toFixed(1)} N</b><span>pull (${(F / 4.448).toFixed(1)} lb)</span></div></div>
+        <p class="note">A rubber band looped between the end points stretches to twice the path length. Pull is approximate: weigh a band's stretch to check. Open Motion to see how much it helps a lift.</p>`
+        : '<p class="note">Rope does not stretch. In Motion, travel stops when the rope goes tight. Use it to limit how far a mechanism moves, or as a winch line.</p>'}
+      <div class="btns"><button class="btn" data-a="focus">Fit</button><button class="btn danger" data-a="del">Delete</button></div>`;
+    return;
+  }
   el.innerHTML = `<h2>${esc(P.label(p))}</h2><p class="sec">${esc(P.sizeText(p))}</p>
+    ${p.kind === 'screw' ? `<p class="note">${+p.params.pivot ? 'Pivot: the parts this screw passes through can turn about it (a shoulder screw with a nylock nut). Motion uses it as a hinge.' : 'Locked: the parts it passes through are bolted together. Set Joint to Pivot to let them turn.'}</p>` : ''}
     <div class="f"><label for="pf-name">Name</label><input id="pf-name" type="text" value="${esc(p.name)}"></div>
     ${K.fields.map(f => fieldHTML(p, f)).join('')}
     <h3>Placement (inches, degrees)</h3>
@@ -939,7 +1210,7 @@ function renderXform() {
 $('#props').addEventListener('change', e => {
   const t = e.target; if (sel.length !== 1 && !t.id.startsWith('ar-')) return;
   const p = partById(sel[0]); if (!p) return;
-  if (t.dataset.param) { const k = t.dataset.param, num = typeof P.LIB.find(l => l.kind === p.kind).params[k] === 'number'; let v = num ? +t.value : t.value; if (num && t.type === 'number') v = Math.min(+t.max, Math.max(+t.min, v || +t.min)); act(() => p.params[k] = v); }
+  if (t.dataset.param) { const k = t.dataset.param, num = typeof (P.LIB.find(l => l.kind === p.kind)?.params || {})[k] === 'number' || ['count', 'pivot'].includes(k); let v = num ? +t.value : t.value; if (num && t.type === 'number') v = Math.min(+t.max, Math.max(+t.min, v || +t.min)); act(() => p.params[k] = v); }
   else if (t.id === 'pf-name') act(() => p.name = t.value.trim() || P.label(p));
   else if (t.id === 'pf-mass') act(() => p.mass = t.value === '' ? null : Math.max(0, +t.value));
   else if (t.dataset.pos) act(() => p.pos[+t.dataset.pos] = +t.value || 0);
@@ -1112,7 +1383,7 @@ $('#an-arm').addEventListener('change', e => { const k = e.target.dataset.arm; i
 
 // build tab
 function buildOrder() {
-  const rank = { model: 4.5, channel: 0, angle: 0, bar: 0, plastic: 0.5, spacer: 0.6, screw: 0.7, nut: 0.8, standoff: 1, bearing: 2, shaft: 3, collar: 3.5, motor: 4, gear: 5, wheel: 6, cylinder: 7, tank: 7, battery: 8, brain: 8, radio: 8 };
+  const rank = { string: 9, model: 4.5, channel: 0, angle: 0, bar: 0, plastic: 0.5, spacer: 0.6, screw: 0.7, nut: 0.8, standoff: 1, bearing: 2, shaft: 3, collar: 3.5, motor: 4, gear: 5, wheel: 6, cylinder: 7, tank: 7, battery: 8, brain: 8, radio: 8 };
   return parts.filter(p => !p.hidden).slice().sort((a, b) => (rank[a.kind] - rank[b.kind]) || (a.pos[1] - b.pos[1]) || (a.pos[2] - b.pos[2])).map(p => p.id);
 }
 function renderBuild() {
@@ -1169,13 +1440,22 @@ function saveFile() {
 const CMDS = {
   new: () => { pushUndo(); parts = []; loads = []; sel = []; changed(); toast('New design. Ctrl+Z brings the old one back.'); },
   starter: () => { loadProject(starter(uid)); toast('Starter robot loaded'); },
+  fourbar: () => { loadProject(fourBar(uid)); const r = findBolts(null); if (r.added.length) { pushNamed(r.added); changed(); } openTab('right', 'motion'); toast(`Four-bar lift: ${boltMsg(r)}. Press Play in Motion.`); },
   open: () => $('#file').click(), save: saveFile,
   copy: () => copyText(JSON.stringify(project()), 'Design copied as JSON'),
   paste: () => openModal('Paste a design', '', true),
   undo, redo,
 };
 $$('[data-cmd]').forEach(b => b.onclick = () => CMDS[b.dataset.cmd]());
-$$('#tools button').forEach(b => b.onclick = () => b.dataset.act === 'autobolt' ? autoBolt() : setTool(b.dataset.tool));
+$$('#tools button').forEach(b => b.onclick = () => b.dataset.act === 'autobolt' ? autoBolt() : b.dataset.act === 'motion' ? openTab('right', 'motion') : setTool(b.dataset.tool));
+// File menu
+const fileMenu = $('#fileMenu'), fileBtn = $('#fileBtn');
+const closeFile = () => { fileMenu.hidden = true; fileBtn.setAttribute('aria-expanded', false); };
+fileBtn.onclick = e => { e.stopPropagation(); fileMenu.hidden = !fileMenu.hidden; fileBtn.setAttribute('aria-expanded', !fileMenu.hidden); };
+fileMenu.addEventListener('click', closeFile); addEventListener('click', e => { if (!e.target.closest('.dd')) closeFile(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') closeFile(); });
+try { $('#autoB').checked = localStorage.getItem('vexsim:autobolt') !== '0'; } catch { }
+$('#autoB').onchange = e => { try { localStorage.setItem('vexsim:autobolt', e.target.checked ? '1' : '0'); } catch { } toast(e.target.checked ? 'Auto-bolt on: overlapping holes bolt together, one shared hole makes a pivot' : 'Auto-bolt off'); };
 $$('#views button').forEach(b => b.onclick = () => {
   const v = b.dataset.view;
   if (v === 'ortho') toggleOrtho(); else if (v === 'wire') { wire = !wire; b.setAttribute('aria-pressed', wire); sync(); } else if (v === 'frame') frame(); else view(v);
@@ -1194,6 +1474,11 @@ addEventListener('keydown', e => {
     if (k === '[' || k === ']') { placeLength((k === ']' ? 1 : -1) * (e.shiftKey ? 5 : 1)); return; }
     if (k === 'escape') { cancelModes(); return; }
   }
+  if (stringing) {
+    if (k === 'enter') { stringFinish(); return; }
+    if (k === 'backspace') { e.preventDefault(); stringing.pts.pop(); stringDraw(); return; }
+    if (k === 'escape') { cancelModes(); setTool('select'); return; }
+  }
   if (sketch) {
     if (k === 'enter') { sketchFinish(); return; }
     if (k === 'backspace') { e.preventDefault(); if (sketch.pts.length > 1) { sketch.pts.pop(); drawSketch(); } return; }
@@ -1203,6 +1488,7 @@ addEventListener('keydown', e => {
   if (!mod && (k === '[' || k === ']' || k === '{' || k === '}')) { changeLength((k === ']' || k === '}' ? 1 : -1) * (e.shiftKey ? 5 : 1)); return; }
   if (!mod && k === 'b') { if (e.shiftKey) autoBolt(); else setTool('bolt'); return; }
   if (!mod && k === 'p') { setTool('sketch'); return; }
+  if (!mod && k === 's') { setTool('string'); return; }
   if (!mod && k === 'c') { startPlace(P.LIB.findIndex(l => l.kind === 'channel')); return; }
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if (mod && k === 'y') { e.preventDefault(); redo(); }
@@ -1247,6 +1533,7 @@ try { const s = localStorage.getItem(KEY); if (s) { loadProject(JSON.parse(s), f
 if (!loaded) loadProject(starter(uid), false);
 undoS = []; redoS = [];
 setTool('select'); renderLib(); openSub('mass');
+$$('#right .tabs button').forEach(b => b.hidden = !b.dataset.modes.split(' ').includes(mode));
 $('#loading').hidden = true;
 setTimeout(makeThumbs, 50);
 // Real VEX models: swap them in for built-in parts, and list every converted STEP part in the library.
@@ -1267,4 +1554,4 @@ setTimeout(makeThumbs, 50);
   for (let i = 0; i < rest.length; i += 8) { const b = rest.slice(i, i + 8); await Promise.all(b.map(get)); makeThumbs(b.map(idx)); }
   sync();
 })();
-window.__vexsim = { get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items };
+window.__vexsim = { fourbar: () => CMDS.fourbar(), get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO };

@@ -11,18 +11,34 @@ const pending = new Map();
 // Served next to the page when run from the repo; otherwise straight from the public GitHub repo via jsDelivr.
 const BASES = ['models/', 'https://cdn.jsdelivr.net/gh/aldinducic-debug/vex-build-sim@main/models/'];
 let base = BASES[0];
+// Some hosts serve only text files: there the models come as base64 JSON packs (tools/pack-models.js).
+let packIndex = null; const packs = new Map();
 export async function loadManifest() {
   for (const b of BASES) {
     try { const r = await fetch(b + 'manifest.json'); if (!r.ok) continue; Object.assign(manifest, await r.json()); base = b; break; } catch { /* try the next place */ }
   }
+  const first = Object.keys(manifest)[0];
+  if (first) {
+    let glb = false; try { glb = (await fetch(url(first), { method: 'HEAD' })).ok; } catch { }
+    if (!glb) try { const r = await fetch(base + 'packs/index.json'); if (r.ok) packIndex = await r.json(); } catch { }
+  }
   return manifest;
 }
 const url = name => base + name.split('/').map(encodeURIComponent).join('/') + '.glb';
+function fromPack(name) {
+  const f = packIndex[name]; if (!f) return Promise.reject(new Error('not packed'));
+  if (!packs.has(f)) packs.set(f, fetch(base + 'packs/' + f).then(r => r.json()));
+  return packs.get(f).then(items => {
+    const bin = atob(items[name]), buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    return loader.parseAsync(buf.buffer, '');
+  });
+}
 
 // One geometry per model: float positions and normals, a colour per vertex from each material, inches.
 export function loadModel(name) {
   if (!manifest[name]) return Promise.resolve(null);
-  if (!pending.has(name)) pending.set(name, loader.loadAsync(url(name)).then(g => {
+  if (!pending.has(name)) pending.set(name, (packIndex ? fromPack(name) : loader.loadAsync(url(name))).then(g => {
     const parts = [];
     g.scene.updateMatrixWorld(true);
     g.scene.traverse(o => {

@@ -153,6 +153,13 @@ function motorGeo(p) {
 const simpleBox = (dims, col, extra = []) => () => merge([prep(box(...dims), col), ...extra.map(([d, c]) => prep(box(...d), c))]);
 
 const sel = (k, l, o) => [k, l, 'sel', o];
+// String run between points on parts. Rubber bands: rest loop length and stiffness per strand (approximate).
+export const STRINGS = {
+  rope: { name: 'Rope / string', color: 0xe9e3d2, r: 0.05 },
+  band32: { name: 'Rubber band #32', color: 0xb8865a, r: 0.07, rest: 6, k: 0.5 },
+  band64: { name: 'Rubber band #64', color: 0xb8865a, r: 0.09, rest: 7, k: 1.0 },
+  band117: { name: 'Rubber band #117B', color: 0xb8865a, r: 0.07, rest: 14, k: 0.45 },
+};
 export const SCREW_LENS = [0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const PLASTIC = { clear: 0xc9dce8, black: 0x222326, white: 0xeeeeea, red: 0xc8323a, blue: 0x2f62c8 };
 export function polyArea(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; a += x1 * y2 - x2 * y1; } return Math.abs(a) / 2; }
@@ -188,7 +195,7 @@ export const KINDS = {
     geo: p => merge([prep(cylX(0.3, 1.2 + p.stroke, 0, 24), 0xc9ced6), prep(cylX(0.09, p.stroke, 1.2 + p.stroke, 12), 0xe5e7ea)]), sym: () => ({ axis: 1, c: 0 }), mass: p => 0.05 + 0.01 * p.stroke },
   tank:    { cat: 'Pneumatics', label: () => 'Air tank', size: () => '', fields: [], sym: () => ({ axis: 0, c: 0 }), mass: () => 0.09,
     geo: () => merge([prep(cylX(0.75, 4.5, -2.25, 28), 0xb8bec6), prep(cylX(0.2, 0.4, 2.25, 12), 0x6b7079)]) },
-  screw:   { cat: 'Hardware', label: () => 'Screw #8-32', size: p => fmtIn(p.len), fields: [sel('len', 'Length', SCREW_LENS.map(l => [l, fmtIn(l)]))],
+  screw:   { cat: 'Hardware', label: p => p.pivot ? 'Shoulder screw (pivot)' : 'Screw #8-32', size: p => fmtIn(p.len) + (p.pivot ? ', spins' : ''), fields: [sel('len', 'Length', SCREW_LENS.map(l => [l, fmtIn(l)])), sel('pivot', 'Joint', [[0, 'Locked: parts are bolted'], [1, 'Pivot: parts spin here']])],
     geo: p => merge([prep(cylX(0.14, 0.08, -0.08, 16), 0x2b2d31), prep(cylX(0.08, p.len, 0, 10), 0x55585e)]), sym: () => ({ axis: 1, c: 0 }), mass: p => 0.0012 + 0.0012 * p.len },
   nut:     { cat: 'Hardware', label: () => 'Keps nut #8-32', size: () => '', fields: [],
     geo: () => { const g = new THREE.CylinderGeometry(0.2, 0.2, 0.12, 6); g.rotateZ(-Math.PI / 2); g.translate(0.06, 0, 0); return merge([prep(g, 0x9aa0a8)]); }, sym: () => ({ axis: 1, c: 0 }), mass: () => 0.0013 },
@@ -196,6 +203,10 @@ export const KINDS = {
     geo: p => merge([prep(cylX(0.19, p.len, 0, 20), 0xe9e4d8)]), sym: p => ({ axis: 0, c: p.len / 2 }), mass: p => 0.004 * p.len },
   collar:  { cat: 'Hardware', label: () => 'Shaft collar', size: () => '', fields: [],
     geo: () => merge([prep(cylX(0.3, 0.2, 0, 24), 0x8d949d), prep(box(0.05, 0.15, 0.25, 0.36, -0.05, 0.05), 0x2b2d31)]), sym: () => ({ axis: 1, c: 0 }), mass: () => 0.006 },
+  string:  { cat: 'Motion', label: p => STRINGS[p.type]?.name || 'String', size: p => `${p.anchors.length} points`,
+    fields: [sel('type', 'Type', Object.entries(STRINGS).map(([k, v]) => [k, v.name])), ['count', 'Strands', 'num', 1, 12, 1]],
+    geo: () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3)); return g; },
+    sym: () => ({ axis: 0, c: 0 }), mass: p => 0.0005 * (p.count || 1) },
   plastic: { cat: 'Plastic', label: () => 'Polycarbonate sheet', size: p => `${fmtIn(p.t)} thick, ${polyArea(p.pts).toFixed(1)} sq in`,
     fields: [sel('t', 'Thickness', [[0.03125, '1/32" (0.031")'], [0.0625, '1/16" (0.062")'], [0.07, '0.070" (rule max)']]), sel('color', 'Colour', Object.keys(PLASTIC).map(k => [k, k[0].toUpperCase() + k.slice(1)]))],
     geo: p => { const g = new THREE.ExtrudeGeometry(new THREE.Shape(p.pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth: p.t, bevelEnabled: false }); return merge([prep(g, PLASTIC[p.color] || PLASTIC.clear)]); },
@@ -249,7 +260,7 @@ const geoCache = new Map();
 export function geometry(kind, params) {
   const name = realName(kind, params), real = name && REAL.get(name);
   const key = (real ? 'R:' : '') + kind + JSON.stringify(params);
-  if (!geoCache.has(key)) geoCache.set(key, real ? (kind === 'model' ? real : aligned(real, procGeo(kind, params))) : KINDS[kind].geo(params));
+  if (!geoCache.has(key)) geoCache.set(key, real ? (kind === 'model' ? real : aligned(real, procGeo(kind, params), kind)) : KINDS[kind].geo(params));
   return geoCache.get(key);
 }
 const procGeo = (kind, params) => { const k = kind + JSON.stringify(params); if (!geoCache.has(k)) geoCache.set(k, KINDS[kind].geo(params)); return geoCache.get(k); };
@@ -273,6 +284,7 @@ export function realName(kind, p) {
     case 'battery': return pick('Electronics/V5 Battery Simple');
     case 'radio': return pick('Electronics/V5 Radio Simple');
     case 'nut': return pick('Screws, Nuts, Standoffs/Nut Keps');
+    case 'screw': return p.pivot ? null : pick(`Screws, Nuts, Standoffs/Threaded/Screw Star 8-32 x ${(+p.len).toFixed(3)}`) || pick(`Screws, Nuts, Standoffs/Threaded/Screw 8-32 x ${(+p.len).toFixed(3)} `);
     case 'collar': return pick('Shafts, Bearings, Hardware/Collars/LS Shaft Collar, Set Screw');
     case 'bearing': return pick('Shafts, Bearings, Hardware/Bearings/Bearing Flat HS');
     default: return null;
@@ -289,7 +301,7 @@ const ROTS = (() => {
   return out;
 })();
 const ORIENT = { motor: null }; // per-kind fixed turn when the box alone is ambiguous
-function aligned(real, proc) {
+function aligned(real, proc, kind) {
   proc.computeBoundingBox(); real.computeBoundingBox();
   const ps = proc.boundingBox.getSize(new THREE.Vector3()), pc = proc.boundingBox.getCenter(new THREE.Vector3());
   let best = null, err = Infinity;
@@ -299,7 +311,13 @@ function aligned(real, proc) {
     if (e < err - 1e-6) { err = e; best = R; }
   }
   const g = real.clone().applyMatrix4(best); g.computeBoundingBox();
-  g.translate(...pc.sub(g.boundingBox.getCenter(new THREE.Vector3())).toArray());
+  g.translate(...pc.clone().sub(g.boundingBox.getCenter(new THREE.Vector3())).toArray());
+  if (kind === 'screw') {
+    // the box can't tell head from tip: put the head (the wide end) at -x like the built-in screw
+    const P = g.attributes.position; let sx = 0, n = 0;
+    for (let i = 0; i < P.count; i++) if (Math.hypot(P.getY(i) - pc.y, P.getZ(i) - pc.z) > 0.11) { sx += P.getX(i); n++; }
+    if (n && sx / n > pc.x) { g.translate(-pc.x, -pc.y, -pc.z); g.rotateY(Math.PI); g.translate(pc.x, pc.y, pc.z); }
+  }
   return g;
 }
 const DENSITY = name => /Electronics/.test(name) ? 1400 : /Steel|Screw|Nut(?! Hex Nylon)|Shaft(?! Collar)|Washer \(Steel|Collar|Bearing Flat HS/.test(name) && !/Nylon|Plastic|Teflon|Rubber/.test(name) ? 7850 : /Alu|Aluminum|Structure/.test(name) && !/License/.test(name) ? 2700 : 1150;
@@ -312,7 +330,7 @@ KINDS.model = {
 export function makeMesh(part) {
   const K = KINDS[part.kind];
   const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true, metalness: K.holes || K.struct ? 0.45 : 0.15, roughness: K.struct ? 0.45 : 0.65,
+    vertexColors: true, metalness: K.holes || K.struct ? 0.55 : 0.1, roughness: K.struct ? 0.38 : 0.6, envMapIntensity: K.struct ? 0.7 : 0.45,
     side: K.holes ? THREE.DoubleSide : THREE.FrontSide,
     alphaMap: K.holes ? holeTexture() : null, alphaTest: K.holes ? 0.5 : 0,
   });

@@ -20,15 +20,21 @@
   <header id="bar">
     <div class="brand"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 7h18v3H3zM3 14h18v3H3z" fill="#e5484d"/><circle cx="7" cy="8.5" r="1" fill="#1c1d21"/><circle cx="12" cy="8.5" r="1" fill="#1c1d21"/><circle cx="17" cy="8.5" r="1" fill="#1c1d21"/><circle cx="7" cy="15.5" r="1" fill="#1c1d21"/><circle cx="12" cy="15.5" r="1" fill="#1c1d21"/><circle cx="17" cy="15.5" r="1" fill="#1c1d21"/></svg>VEX build sim</div>
     <nav class="menu" aria-label="File and edit">
-      <button data-cmd="new" title="Start an empty design">New</button>
-      <button data-cmd="starter" title="Load the starter drive base">Starter robot</button>
-      <button data-cmd="open" title="Open a .json design file">Open</button>
-      <button data-cmd="save" title="Download the design as .json">Save file</button>
-      <button data-cmd="copy" title="Copy the design as JSON">Copy</button>
-      <button data-cmd="paste" title="Paste a design as JSON">Paste</button>
-      <span class="sep"></span>
-      <button data-cmd="undo" title="Undo (Ctrl+Z)">Undo</button>
-      <button data-cmd="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+      <div class="dd"><button id="fileBtn" aria-haspopup="true" aria-expanded="false">File <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <div class="ddm" id="fileMenu" hidden>
+          <button data-cmd="new">New design</button>
+          <button data-cmd="starter">Open the starter robot</button>
+          <button data-cmd="fourbar">Open a four-bar lift example</button>
+          <hr>
+          <button data-cmd="open">Open a file…</button>
+          <button data-cmd="save">Save to a file <kbd>Ctrl+S</kbd></button>
+          <hr>
+          <button data-cmd="copy">Copy design as text</button>
+          <button data-cmd="paste">Paste a design…</button>
+        </div>
+      </div>
+      <button data-cmd="undo" class="ico" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M9 7H4V2M4 7a9 9 0 1 1-1 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button data-cmd="redo" class="ico" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M15 7h5V2M20 7a9 9 0 1 0 1 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     </nav>
     <nav class="modes" role="tablist" aria-label="Workspace">
       <button role="tab" data-mode="build" aria-selected="true" title="Build the robot (Alt+1)">Build</button>
@@ -45,7 +51,7 @@
     </div>
     <div class="pane" id="pane-lib">
       <input id="libq" type="search" placeholder="Search parts (Shift+A)" aria-label="Search parts">
-      <p class="hint">Click a part, then click where it goes. Space searches by name.</p>
+      <p class="hint">Click a part, then click where it goes. Space searches by name anywhere.</p>
       <div id="lib"></div>
     </div>
     <div class="pane" id="pane-outl" hidden><div id="outl"></div></div>
@@ -61,10 +67,13 @@
       <button data-tool="bolt" title="Bolt: click a hole to fit a screw and nut (B)"><svg viewBox="0 0 24 24"><path d="M7 2h10v4H7zM10 6h4v16h-4z"/><path d="M8 10h8M8 14h8M8 18h8" stroke="currentColor" stroke-width="1.4"/></svg><span>Bolt</span></button>
       <button data-act="autobolt" title="Auto-bolt every overlap (Shift+B)"><svg viewBox="0 0 24 24"><path d="M2 8h20v3H2zM2 13h20v3H2z"/><path d="M6 5h3v14H6zM15 5h3v14h-3z" fill="#fff"/></svg><span>Auto-bolt</span></button>
       <button data-tool="sketch" title="Sketch polycarbonate (P)"><svg viewBox="0 0 24 24"><path d="M4 18l4-12 8 3 4 9z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="4" cy="18" r="2"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="9" r="2"/><circle cx="20" cy="18" r="2"/></svg><span>Plastic</span></button>
+      <button data-tool="string" title="String: run rope or rubber bands between points (S)"><svg viewBox="0 0 24 24"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M5 18C9 8 14 16 19 6" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>String</span></button>
       <i class="sep"></i>
       <button data-tool="mate" title="Joint: snap one face onto another (J)"><svg viewBox="0 0 24 24"><path d="M3 14h8v6H3zM13 4h8v6h-8z"/><path d="M11 17h3a3 3 0 0 0 3-3v-4" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Joint</span></button>
       <button data-tool="measure" title="Measure (M)"><svg viewBox="0 0 24 24"><path d="M2 15l13-13 7 7L9 22zM6 13l2 2M9 10l2 2M12 7l2 2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span>Measure</span></button>
       <button data-tool="load" title="Add a force for stress analysis (L)"><svg viewBox="0 0 24 24"><path d="M11 2h2v12h4l-5 7-5-7h4z"/></svg><span>Force</span></button>
+      <i class="sep"></i>
+      <button data-act="motion" title="Test motion: turn a motor and watch what moves"><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg><span>Motion</span></button>
     </div>
     <div id="views" class="toolbox row" aria-label="View">
       <button data-view="top" title="Top (7)">Top</button>
@@ -79,6 +88,7 @@
       <label>Snap <select id="snapT"><option value="0.5">0.5"</option><option value="0.25">0.25"</option><option value="1">1"</option><option value="0">Off</option></select></label>
       <label><select id="snapR"><option value="15">15°</option><option value="45">45°</option><option value="90">90°</option><option value="0">Free</option></select></label>
       <label><select id="space"><option value="world">World</option><option value="local">Local</option></select></label>
+      <label class="chk2" title="Bolt parts together as soon as their holes overlap. One shared hole makes a pivot."><input type="checkbox" id="autoB" checked> Auto-bolt</label>
     </div>
     <div id="quick" hidden><input id="qk" placeholder="Add a part: type a name, Enter to place" autocomplete="off" spellcheck="false"><div id="qlist"></div></div>
     <div id="hint" class="hud"></div>
@@ -88,6 +98,11 @@
       <div id="lg-note"></div>
     </div>
     <div id="mlabel" class="tag3d" hidden></div>
+    <div id="empty" hidden>
+      <h2>Start building</h2>
+      <p>Pick a part in the library and click where it goes. Lay parts on each other: when their holes line up they bolt together, and a single shared hole becomes a pivot.</p>
+      <div class="btns"><button class="btn pri" data-cmd="starter">Open the starter robot</button><button class="btn" data-cmd="open">Open a file</button></div>
+    </div>
     <div id="loading">Loading the 3D engine…</div>
   </main>
 
@@ -95,11 +110,13 @@
     <div class="tabs" role="tablist">
       <button role="tab" data-tab="props" data-modes="build" aria-selected="true">Properties</button>
       <button role="tab" data-tab="check" data-modes="check" aria-selected="false">Robot check</button>
+      <button role="tab" data-tab="motion" data-modes="build check" aria-selected="false">Motion</button>
       <button role="tab" data-tab="anal" data-modes="build check" aria-selected="false">Analyze</button>
       <button role="tab" data-tab="build" data-modes="build" aria-selected="false">Build guide</button>
     </div>
     <div class="pane" id="pane-props"><div id="props"></div></div>
     <div class="pane" id="pane-check" hidden><div id="check"></div></div>
+    <div class="pane" id="pane-motion" hidden><div id="motion"></div></div>
     <div class="pane" id="pane-anal" hidden>
       <div class="sub" role="tablist">
         <button data-sub="mass" aria-selected="true">Balance</button>
