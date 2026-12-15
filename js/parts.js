@@ -153,6 +153,9 @@ function motorGeo(p) {
 const simpleBox = (dims, col, extra = []) => () => merge([prep(box(...dims), col), ...extra.map(([d, c]) => prep(box(...d), c))]);
 
 const sel = (k, l, o) => [k, l, 'sel', o];
+export const SCREW_LENS = [0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+const PLASTIC = { clear: 0xc9dce8, black: 0x222326, white: 0xeeeeea, red: 0xc8323a, blue: 0x2f62c8 };
+export function polyArea(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; a += x1 * y2 - x2 * y1; } return Math.abs(a) / 2; }
 export const KINDS = {
   channel: { struct: true, holes: true, cat: 'Structure', label: p => `C-channel 1×${p.across}×1`, size: p => `${p.holes} holes, ${fmtIn(lenHoles(p))}`,
     fields: [holesNum, sel('across', 'Profile', [[2, '1×2×1'], [3, '1×3×1'], [5, '1×5×1']]), matSel], geo: p => beamGeo('channel', p), sym: p => ({ axis: 0, c: lenHoles(p) / 2 - 0.25 }) },
@@ -185,6 +188,18 @@ export const KINDS = {
     geo: p => merge([prep(cylX(0.3, 1.2 + p.stroke, 0, 24), 0xc9ced6), prep(cylX(0.09, p.stroke, 1.2 + p.stroke, 12), 0xe5e7ea)]), sym: () => ({ axis: 1, c: 0 }), mass: p => 0.05 + 0.01 * p.stroke },
   tank:    { cat: 'Pneumatics', label: () => 'Air tank', size: () => '', fields: [], sym: () => ({ axis: 0, c: 0 }), mass: () => 0.09,
     geo: () => merge([prep(cylX(0.75, 4.5, -2.25, 28), 0xb8bec6), prep(cylX(0.2, 0.4, 2.25, 12), 0x6b7079)]) },
+  screw:   { cat: 'Hardware', label: () => 'Screw #8-32', size: p => fmtIn(p.len), fields: [sel('len', 'Length', SCREW_LENS.map(l => [l, fmtIn(l)]))],
+    geo: p => merge([prep(cylX(0.14, 0.08, -0.08, 16), 0x2b2d31), prep(cylX(0.08, p.len, 0, 10), 0x55585e)]), sym: () => ({ axis: 1, c: 0 }), mass: p => 0.0012 + 0.0012 * p.len },
+  nut:     { cat: 'Hardware', label: () => 'Keps nut #8-32', size: () => '', fields: [],
+    geo: () => { const g = new THREE.CylinderGeometry(0.2, 0.2, 0.12, 6); g.rotateZ(-Math.PI / 2); g.translate(0.06, 0, 0); return merge([prep(g, 0x9aa0a8)]); }, sym: () => ({ axis: 1, c: 0 }), mass: () => 0.0013 },
+  spacer:  { cat: 'Hardware', label: () => 'Nylon spacer', size: p => fmtIn(p.len), fields: [sel('len', 'Thickness', [[0.125, '1/8"'], [0.25, '1/4"'], [0.375, '3/8"'], [0.5, '1/2"']])],
+    geo: p => merge([prep(cylX(0.19, p.len, 0, 20), 0xe9e4d8)]), sym: p => ({ axis: 0, c: p.len / 2 }), mass: p => 0.004 * p.len },
+  collar:  { cat: 'Hardware', label: () => 'Shaft collar', size: () => '', fields: [],
+    geo: () => merge([prep(cylX(0.3, 0.2, 0, 24), 0x8d949d), prep(box(0.05, 0.15, 0.25, 0.36, -0.05, 0.05), 0x2b2d31)]), sym: () => ({ axis: 1, c: 0 }), mass: () => 0.006 },
+  plastic: { cat: 'Plastic', label: () => 'Polycarbonate sheet', size: p => `${fmtIn(p.t)} thick, ${polyArea(p.pts).toFixed(1)} sq in`,
+    fields: [sel('t', 'Thickness', [[0.03125, '1/32"'], [0.0625, '1/16"'], [0.125, '1/8"']]), sel('color', 'Colour', Object.keys(PLASTIC).map(k => [k, k[0].toUpperCase() + k.slice(1)]))],
+    geo: p => { const g = new THREE.ExtrudeGeometry(new THREE.Shape(p.pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth: p.t, bevelEnabled: false }); return merge([prep(g, PLASTIC[p.color] || PLASTIC.clear)]); },
+    sym: () => ({ axis: 0, c: 0 }), mass: p => polyArea(p.pts) * p.t * IN ** 3 * 1200 },
 };
 for (const k of ['channel', 'angle', 'bar', 'standoff', 'shaft']) {
   KINDS[k].rects = p => beamRects[k](p);
@@ -197,6 +212,10 @@ for (const k of ['channel', 'angle', 'bar', 'standoff', 'shaft']) {
 }
 
 export const LIB = [
+  ['Hardware', 'Screw #8-32', 'screw', { len: 0.5 }],
+  ['Hardware', 'Keps nut', 'nut', {}],
+  ['Hardware', 'Nylon spacer', 'spacer', { len: 0.25 }],
+  ['Hardware', 'Shaft collar', 'collar', {}],
   ['Structure', 'C-channel 1×2×1', 'channel', { across: 2, holes: 25, mat: 'alu' }],
   ['Structure', 'C-channel 1×3×1', 'channel', { across: 3, holes: 25, mat: 'alu' }],
   ['Structure', 'C-channel 1×5×1', 'channel', { across: 5, holes: 25, mat: 'alu' }],
@@ -220,6 +239,7 @@ export const LIB = [
   ['Electronics', 'V5 Brain', 'brain', {}],
   ['Electronics', 'V5 Battery', 'battery', {}],
   ['Electronics', 'V5 Radio', 'radio', {}],
+  ['Plastic', 'Polycarbonate (sketch)', 'plastic', { pts: [[-0.25, -0.25], [2.75, -0.25], [2.75, 1.75], [-0.25, 1.75]], t: 0.0625, color: 'clear' }],
   ['Pneumatics', 'Pneumatic cylinder', 'cylinder', { stroke: 2 }],
   ['Pneumatics', 'Air tank', 'tank', {}],
 ].map(([cat, name, kind, params]) => ({ cat, name, kind, params }));
@@ -271,6 +291,71 @@ export function mirrorPart(part, id) {
   const c = new THREE.Vector3(sym.axis === 0 ? 2 * sym.c : 0, sym.axis === 1 ? 2 * sym.c : 0, sym.axis === 2 ? 2 * sym.c : 0).applyMatrix4(MR);
   const pos = new THREE.Vector3(-part.pos[0], part.pos[1], part.pos[2]).add(c);
   const name = /\bL$/.test(part.name) ? part.name.replace(/L$/, 'R') : /\bR$/.test(part.name) ? part.name.replace(/R$/, 'L') : part.name + ' (mirror)';
-  return { ...structuredClone(part), id, name, pos: pos.toArray().map(v => Math.round(v * 1e4) / 1e4), quat: new THREE.Quaternion().setFromRotationMatrix(R2).toArray() };
+  const out = structuredClone(part);
+  if (part.kind === 'plastic') out.params.pts = part.params.pts.map(([x, y]) => [-x, y]).reverse();
+  return { ...out, id, name, pos: pos.toArray().map(v => Math.round(v * 1e4) / 1e4), quat: new THREE.Quaternion().setFromRotationMatrix(R2).toArray() };
 }
 export const gearPitchRadius = pitchR;
+
+/* ---------- hole lattice (for bolting) ---------- */
+// Hole centres sit at multiples of 0.5 in local x and y, and at 0.25 + 0.5k in z. Plastic can be drilled anywhere on its own 0.5 grid.
+const OFF = { x: 0, y: 0, z: 0.25 }, NOOFF = { x: 0, y: 0, z: 0 };
+const AX = ['x', 'y', 'z'];
+export const isHardware = k => ['screw', 'nut', 'collar'].includes(k);
+export function holePlates(part) {
+  const K = KINDS[part.kind], p = part.params;
+  if (K.holes) { const [x0, x1] = K.extent(p); return K.rects(p).filter(r => r[4]).map(([y0, y1, z0, z1, thin]) => ({ axis: thin, b: { x: [x0, x1], y: [y0, y1], z: [z0, z1] } })); }
+  if (part.kind === 'plastic') { const xs = p.pts.map(q => q[0]), ys = p.pts.map(q => q[1]); return [{ axis: 'z', b: { x: [Math.min(...xs), Math.max(...xs)], y: [Math.min(...ys), Math.max(...ys)], z: [0, p.t] }, poly: p.pts }]; }
+  return [];
+}
+function inPoly(poly, x, y, margin) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    const dx = xj - xi, dy = yj - yi, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((x - xi) * dx + (y - yi) * dy) / L2)) : 0;
+    if (Math.hypot(x - (xi + t * dx), y - (yi + t * dy)) < margin) return false;
+  }
+  return inside;
+}
+// Is local point v (on plate pl of part) a hole centre?
+export function holeOk(part, pl, v, tol = 0.03) {
+  const o = part.kind === 'plastic' ? NOOFF : OFF;
+  for (const a of AX) {
+    if (a === pl.axis) continue;
+    if (Math.abs(Math.round((v[a] - o[a]) / PITCH) * PITCH + o[a] - v[a]) > tol) return false;
+    if (v[a] < pl.b[a][0] + 0.15 || v[a] > pl.b[a][1] - 0.15) return false;
+  }
+  return !pl.poly || inPoly(pl.poly, v.x, v.y, 0.15);
+}
+// Nearest hole on the face that local point lp (with local normal ln) lies on.
+export function holeAt(part, lp, ln) {
+  const ax = Math.abs(ln.x) > 0.7 ? 'x' : Math.abs(ln.y) > 0.7 ? 'y' : Math.abs(ln.z) > 0.7 ? 'z' : null;
+  if (!ax) return null;
+  const o = part.kind === 'plastic' ? NOOFF : OFF;
+  for (const pl of holePlates(part)) {
+    if (pl.axis !== ax) continue;
+    const v = { x: lp.x, y: lp.y, z: lp.z };
+    const face = Math.abs(v[ax] - pl.b[ax][1]) < 0.02 ? pl.b[ax][1] : Math.abs(v[ax] - pl.b[ax][0]) < 0.02 ? pl.b[ax][0] : null;
+    if (face === null) continue;
+    for (const a of AX) if (a !== ax) v[a] = Math.round((v[a] - o[a]) / PITCH) * PITCH + o[a];
+    v[ax] = face;
+    if (!holeOk(part, pl, v)) continue;
+    const n = { x: 0, y: 0, z: 0 }; n[ax] = face === pl.b[ax][1] ? 1 : -1;
+    return { p: [v.x, v.y, v.z], n: [n.x, n.y, n.z], pl };
+  }
+  return null;
+}
+// All hole centres of a plate, in local coordinates (on the plate's mid-plane).
+export function plateHoles(part, pl) {
+  const o = part.kind === 'plastic' ? NOOFF : OFF, [a, b] = AX.filter(x => x !== pl.axis), out = [];
+  const rng = k => [Math.ceil((pl.b[k][0] + 0.15 - o[k]) / PITCH), Math.floor((pl.b[k][1] - 0.15 - o[k]) / PITCH)];
+  const [a0, a1] = rng(a), [b0, b1] = rng(b);
+  for (let i = a0; i <= a1; i++) for (let j = b0; j <= b1; j++) {
+    const v = { [a]: i * PITCH + o[a], [b]: j * PITCH + o[b], [pl.axis]: (pl.b[pl.axis][0] + pl.b[pl.axis][1]) / 2 };
+    if (!pl.poly || inPoly(pl.poly, v.x, v.y, 0.15)) out.push(v);
+  }
+  return out;
+}
+export const screwFor = grip => SCREW_LENS.find(l => l >= grip + 0.11) || SCREW_LENS[SCREW_LENS.length - 1];
+export const latticeOffset = kind => kind === 'plastic' ? NOOFF : OFF;

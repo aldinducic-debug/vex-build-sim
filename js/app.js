@@ -118,7 +118,7 @@ function loadProject(o, push = true) {
   if (!o || !Array.isArray(o.parts)) throw new Error('Not a VEX build sim design');
   for (const p of o.parts) if (!P.KINDS[p.kind]) throw new Error(`Unknown part kind: ${p.kind}`);
   if (push) pushUndo();
-  parts = o.parts.map(p => ({ id: String(p.id || uid()), name: String(p.name || P.label(p)), kind: p.kind, params: { ...P.LIB.find(l => l.kind === p.kind).params, ...p.params }, pos: p.pos.map(Number), quat: p.quat.map(Number), mass: p.mass ?? null, hidden: !!p.hidden }));
+  parts = o.parts.map(p => ({ id: String(p.id || uid()), name: String(p.name || P.label(p)), kind: p.kind, params: { ...P.LIB.find(l => l.kind === p.kind).params, ...p.params }, pos: p.pos.map(Number), quat: p.quat.map(Number), mass: p.mass ?? null, hidden: !!p.hidden, ...(p.link ? { link: String(p.link) } : {}) }));
   settings = { ...defaults(), ...(o.settings || {}) };
   settings.drive = { ...defaults().drive, ...(o.settings?.drive || {}) }; settings.arm = { ...defaults().arm, ...(o.settings?.arm || {}) };
   sync();
@@ -169,8 +169,8 @@ tc.addEventListener('objectChange', () => {
   drawOverlays(); renderXform();
 });
 function setTool(t) {
-  tool = t; mate = null; if (t !== 'measure') clearMeasure();
-  $$('#tools button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t));
+  cancelModes(); tool = t; mate = null; if (t !== 'measure') clearMeasure();
+  $$('#tools button[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t));
   gizmo(); hint();
 }
 const HINTS = {
@@ -180,6 +180,8 @@ const HINTS = {
   mate: 'Joint: click a face on the part to move, then the face it should sit against. Holes line up automatically.',
   measure: 'Click two points to measure between them.',
   load: 'Click a structural part where a force acts. Edit its size and direction under Analyze, then Stress.',
+  bolt: 'Bolt: hover over a hole and click to fit a screw and nut. Shift+B bolts every overlap automatically.',
+  sketch: 'Sketch plastic: click a face (or the floor) to start drawing on it.',
 };
 let mate = null;
 function hint(t) { $('#hint').textContent = t || (tool === 'mate' && mate ? 'Now click the face it should sit against.' : HINTS[tool]); }
@@ -209,12 +211,16 @@ canvas.addEventListener('pointerup', e => {
 });
 let hovReq = false;
 canvas.addEventListener('pointermove', e => {
+  if (!e.buttons) { if (place) placeMove(e); else if (tool === 'bolt') boltMove(e); else if (sketch) { sketch.cur = sketchUV(e); drawSketch(); } }
   if (hovReq || drag || e.buttons) return; hovReq = true;
   requestAnimationFrame(() => { hovReq = false; const h = pick(e); const id = h ? h.id : null; if (id !== hover) { hover = id; paint(); canvas.style.cursor = id ? 'pointer' : ''; } });
 });
 canvas.addEventListener('pointerleave', () => { if (hover) { hover = null; paint(); } });
 function click(e, h) {
   if (buildStep >= 0) return;
+  if (place) return placeCommit(e.shiftKey);
+  if (tool === 'bolt') return boltClick(h);
+  if (tool === 'sketch') return sketchClick(h, e);
   if (tool === 'measure') return measureClick(h);
   if (tool === 'load') {
     if (!h) return;
@@ -270,6 +276,265 @@ function measureClick(h) {
   }
 }
 
+/* ---------- ghost previews ---------- */
+function ghostOf(p, color = 0x4c8dff) {
+  const m = P.makeMesh(p);
+  Object.assign(m.material, { transparent: true, opacity: 0.55, depthWrite: false });
+  m.material.emissive.setHex(color); m.material.emissiveIntensity = 0.6;
+  m.castShadow = false; m.raycast = () => { }; m.renderOrder = 5; return m;
+}
+function inPlaneAxis(q, n) {
+  for (const v of [new V(1, 0, 0), new V(0, 1, 0), new V(0, 0, 1)]) { const w = v.applyQuaternion(q); if (Math.abs(w.dot(n)) < 0.7) return w.sub(n.clone().multiplyScalar(w.dot(n))).normalize(); }
+  return new V(1, 0, 0);
+}
+// Snap a world point on a part's face to that part's hole lattice (or the world grid on the floor).
+function latticeSnap(h, point) {
+  const st = +$('#snapT').value;
+  if (!h) { const s = st || 0.5; return new V(Math.round(point.x / s) * s, 0, Math.round(point.z / s) * s); }
+  const p = partById(h.id), m = meshes.get(h.id), inv = m.matrixWorld.clone().invert();
+  const lp = point.clone().applyMatrix4(inv), ln = h.n.clone().transformDirection(inv);
+  const k = [0, 1, 2].reduce((a, i) => Math.abs(ln.getComponent(i)) > Math.abs(ln.getComponent(a)) ? i : a, 0);
+  if (!st) return point.clone();
+  const o = P.latticeOffset(p.kind), offs = [o.x, o.y, o.z];
+  for (let i = 0; i < 3; i++) if (i !== k) lp.setComponent(i, Math.round((lp.getComponent(i) - offs[i]) / P.PITCH) * P.PITCH + offs[i]);
+  return lp.applyMatrix4(m.matrixWorld);
+}
+
+/* ---------- place mode: part follows the cursor ---------- */
+let place = null;
+function startPlace(i) {
+  cancelModes();
+  const L = P.LIB[i];
+  if (L.kind === 'plastic') { setTool('sketch'); return; }
+  place = { p: { kind: L.kind, params: structuredClone(L.params) }, name: L.name, yaw: 0, tilt: 0, pose: null };
+  place.ghost = ghostOf(place.p); place.ghost.visible = false; scene.add(place.ghost);
+  hint(`Placing ${L.name}: click to drop it. R turns it, T stands it up, [ and ] change length, Shift-click places another, Esc stops.`);
+}
+function rebuildGhost() { if (!place) return; scene.remove(place.ghost); place.ghost.material.dispose(); place.ghost = ghostOf(place.p); scene.add(place.ghost); }
+function placePose(h, e) {
+  const n = h ? h.n.clone() : new V(0, 1, 0), point = h ? h.point.clone() : groundPoint(e);
+  if (!point) return null;
+  const base = new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), place.yaw * Math.PI / 2)
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), place.tilt * Math.PI / 2))
+    .multiply(new THREE.Quaternion(...P.defaultQuat(place.p.kind)));
+  let Q = new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), n).multiply(base);
+  if (h) {
+    const wa = inPlaneAxis(Q, n), wb = inPlaneAxis(meshes.get(h.id).quaternion, n);
+    const ang = Math.atan2(new V().crossVectors(wa, wb).dot(n), wa.dot(wb));
+    Q = new THREE.Quaternion().setFromAxisAngle(n, ang - Math.round(ang / (Math.PI / 2)) * (Math.PI / 2)).multiply(Q);
+  }
+  const g = place.ghost; g.geometry.computeBoundingBox(); const bb = g.geometry.boundingBox; let lift = Infinity;
+  for (let c = 0; c < 8; c++) lift = Math.min(lift, new V(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z).applyQuaternion(Q).dot(n));
+  lift = -lift;
+  return { pos: latticeSnap(h, point).add(n.multiplyScalar(lift)), quat: Q };
+}
+function placeMove(e) {
+  const pose = placePose(pick(e), e); place.pose = pose;
+  if (!pose) { place.ghost.visible = false; return; }
+  place.ghost.visible = true; place.ghost.position.copy(pose.pos); place.ghost.quaternion.copy(pose.quat);
+}
+function placeCommit(keep) {
+  if (!place?.pose) return;
+  const p = { id: uid(), kind: place.p.kind, params: structuredClone(place.p.params), pos: place.pose.pos.toArray().map(r4), quat: place.pose.quat.toArray(), name: uniqueName(place.name), mass: null };
+  act(() => parts.push(p));
+  if (!keep) { cancelModes(); select([p.id]); }
+}
+function placeLength(d) {
+  const pr = place.p.params;
+  if ('holes' in pr) pr.holes = Math.max(1, Math.min(70, pr.holes + d));
+  else if ('len' in pr && place.p.kind !== 'screw' && place.p.kind !== 'spacer') pr.len = Math.max(0.5, Math.min(24, pr.len + d * 0.5));
+  else return;
+  rebuildGhost(); toast(`${P.label(place.p)}: ${P.sizeText(place.p)}`);
+}
+
+/* ---------- bolt tool ---------- */
+let boltPrev = null;
+const solidMeshes = () => [...meshes.values()].filter(m => m.visible && !P.isHardware(partById(m.userData.id)?.kind));
+// How thick is the stack of parts under this hole? Follows the screw axis through touching layers.
+function stackDepth(P0, n) {
+  const d = n.clone().negate();
+  ray.set(P0.clone().addScaledVector(n, 0.05), d); ray.far = 4;
+  const hits = ray.intersectObjects(solidMeshes(), false); ray.far = Infinity;
+  const seen = []; let depth = 0, end = 0, started = false;
+  for (const h of hits) {
+    const t = h.distance - 0.05;
+    if (seen.some(s => s.o === h.object && Math.abs(s.t - t) < 1e-4)) continue; seen.push({ o: h.object, t });
+    const entering = h.face.normal.clone().transformDirection(h.object.matrixWorld).dot(d) < 0;
+    if (entering) { if (started && depth === 0 && t - end > 0.07) break; depth++; started = true; }
+    else if (started) { depth = Math.max(0, depth - 1); if (depth === 0) end = t; }
+  }
+  return Math.max(end, 0.04);
+}
+function boltAt(h) {
+  if (!h) return null;
+  const p = partById(h.id), m = meshes.get(h.id), inv = m.matrixWorld.clone().invert();
+  const hole = P.holeAt(p, h.point.clone().applyMatrix4(inv), h.n.clone().transformDirection(inv));
+  if (!hole) return null;
+  const wp = new V(...hole.p).applyMatrix4(m.matrixWorld), wn = new V(...hole.n).transformDirection(m.matrixWorld).normalize();
+  if (screwNear(wp, wn)) return { taken: true, wp, wn };
+  const grip = stackDepth(wp, wn);
+  return { wp, wn, grip, len: P.screwFor(grip) };
+}
+function screwNear(wp, wn) {
+  return parts.some(q => {
+    if (q.kind !== 'screw') return false;
+    const o = new V(...q.pos), dir = new V(1, 0, 0).applyQuaternion(new THREE.Quaternion(...q.quat));
+    if (Math.abs(dir.dot(wn)) < 0.98) return false;
+    const r = wp.clone().sub(o), along = r.dot(dir); return Math.abs(along) < 3 && r.sub(dir.multiplyScalar(along)).length() < 0.1;
+  });
+}
+function boltParts(b) {
+  const quat = new THREE.Quaternion().setFromUnitVectors(new V(1, 0, 0), b.wn.clone().negate()).toArray();
+  const s = { id: uid(), kind: 'screw', params: { len: b.len }, pos: b.wp.toArray().map(r4), quat, name: '', mass: null };
+  const n = { id: uid(), kind: 'nut', params: {}, pos: b.wp.clone().addScaledVector(b.wn, -b.grip).toArray().map(r4), quat, name: '', mass: null, link: s.id };
+  return [s, n];
+}
+function pushNamed(list) { for (const p of list) { p.name = uniqueName(p.kind === 'screw' ? 'Screw' : 'Nut'); parts.push(p); } }
+function boltMove(e) {
+  const b = boltAt(pick(e));
+  if (boltPrev) { scene.remove(boltPrev); boltPrev.traverse(o => o.material?.dispose()); boltPrev = null; }
+  if (!b) { hint('Bolt: hover over a hole in metal or plastic.'); return; }
+  if (b.taken) { hint('That hole already has a screw.'); return; }
+  boltPrev = new THREE.Group();
+  for (const q of boltParts(b)) { const g = ghostOf(q, 0x3fb86b); g.position.fromArray(q.pos); g.quaternion.fromArray(q.quat); boltPrev.add(g); }
+  scene.add(boltPrev);
+  hint(`Click to fit a ${b.len}" screw through ${b.grip.toFixed(2)}" of material, with a nut. Shift+B bolts everything that overlaps.`);
+}
+function boltClick(h) {
+  const b = boltAt(h);
+  if (!b || b.taken) return toast(b?.taken ? 'That hole already has a screw' : 'Click on a hole');
+  act(() => pushNamed(boltParts(b)));
+  if (boltPrev) { scene.remove(boltPrev); boltPrev = null; }
+}
+
+/* ---------- auto-bolt: find overlapping metal and bolt shared holes ---------- */
+function autoBolt() {
+  const pool = parts.filter(p => !p.hidden && P.holePlates(p).length), only = sel.length ? new Set(sel) : null;
+  const plates = [];
+  for (const p of pool) { const mesh = meshes.get(p.id); mesh.updateMatrixWorld(); const box = new THREE.Box3().setFromObject(mesh).expandByScalar(0.03); for (const pl of P.holePlates(p)) plates.push({ p, m: mesh.matrixWorld.clone(), pl, box }); }
+  const added = []; const done = [];
+  const already = (wp, wn) => screwNear(wp, wn) || done.some(([q, n]) => Math.abs(n.dot(wn)) > 0.98 && q.clone().sub(wp).sub(n.clone().multiplyScalar(q.clone().sub(wp).dot(n))).length() < 0.1);
+  const axV = a => new V(a === 'x' ? 1 : 0, a === 'y' ? 1 : 0, a === 'z' ? 1 : 0);
+  for (let i = 0; i < plates.length; i++) for (let j = 0; j < plates.length; j++) {
+    const A = plates[i], B = plates[j];
+    if (i === j || A.p.id === B.p.id || (only && !only.has(A.p.id) && !only.has(B.p.id)) || !A.box.intersectsBox(B.box)) continue;
+    const ax = A.pl.axis, nA = axV(ax).transformDirection(A.m), nB = axV(B.pl.axis).transformDirection(B.m);
+    if (Math.abs(nA.dot(nB)) < 0.999) continue;
+    // B's plate thickness range measured along A's normal, in A's local frame
+    const toA = A.m.clone().invert().multiply(B.m), bb = B.pl.b;
+    let lo = Infinity, hi = -Infinity;
+    for (const x of bb.x) for (const y of bb.y) for (const z of bb.z) { const c = new V(x, y, z).applyMatrix4(toA)[ax]; lo = Math.min(lo, c); hi = Math.max(hi, c); }
+    const [a0, a1] = A.pl.b[ax];
+    let outer, sign;
+    if (Math.abs(lo - a1) < 0.02) { outer = a0; sign = -1; } else if (Math.abs(hi - a0) < 0.02) { outer = a1; sign = 1; } else continue;
+    if (i > j) continue; // bolt each touching pair once, from the lower-index plate's outside
+    const toB = B.m.clone().invert().multiply(A.m), shared = [];
+    for (const v of P.plateHoles(A.p, A.pl)) {
+      const w = new V(v.x, v.y, v.z); w.setComponent('xyz'.indexOf(ax), (lo + hi) / 2);
+      const vb = w.clone().applyMatrix4(toB);
+      if (P.holeOk(B.p, B.pl, { x: vb.x, y: vb.y, z: vb.z })) shared.push(new V(v.x, v.y, v.z));
+    }
+    if (!shared.length) continue;
+    let pick2 = [shared[0]];
+    if (shared.length > 1) {
+      let best = [0, 0, -1];
+      for (let a = 0; a < shared.length; a++) for (let b = a + 1; b < shared.length; b++) { const d = shared[a].distanceTo(shared[b]); if (d > best[2]) best = [a, b, d]; }
+      pick2 = [shared[best[0]], shared[best[1]]];
+      if (best[2] > 6) { const mid = pick2[0].clone().lerp(pick2[1], 0.5); pick2.push(shared.reduce((m, s) => s.distanceTo(mid) < m.distanceTo(mid) ? s : m)); }
+    }
+    for (const v of pick2) {
+      v.setComponent('xyz'.indexOf(ax), outer);
+      const wp = v.clone().applyMatrix4(A.m), wn = axV(ax).multiplyScalar(sign).transformDirection(A.m).normalize();
+      if (already(wp, wn)) continue;
+      const grip = stackDepth(wp, wn);
+      added.push(...boltParts({ wp, wn, grip, len: P.screwFor(grip) })); done.push([wp, wn]);
+    }
+  }
+  if (!added.length) return toast('No overlapping holes to bolt. Lay parts flat on each other so their holes line up.');
+  act(() => pushNamed(added));
+  toast(`Added ${added.length / 2} screw${added.length > 2 ? 's' : ''} with nuts`);
+}
+
+/* ---------- sketch tool: draw a polycarbonate outline on a face ---------- */
+let sketch = null;
+function sketchStart(h, e) {
+  const n = h ? h.n.clone() : new V(0, 1, 0);
+  const point = h ? h.point : groundPoint(e); if (!point) return;
+  const u = h ? inPlaneAxis(meshes.get(h.id).quaternion, n) : new V(1, 0, 0), v = new V().crossVectors(n, u);
+  const o = latticeSnap(h, point.clone()).addScaledVector(n, 0.002);
+  sketch = { o, u, v, n, pts: [[0, 0]], cur: null, g: new THREE.Group() };
+  const grid = new THREE.GridHelper(24, 96, 0x4c8dff, 0x3a4a66); grid.material.transparent = true; grid.material.opacity = 0.35;
+  grid.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(u, n, v.clone().negate())); grid.position.copy(o);
+  sketch.g.add(grid); scene.add(sketch.g); drawSketch();
+  hint('Sketch: click to add corners (snaps to 0.25"). Click the first corner or press Enter to finish. Backspace undoes a corner, Esc cancels.');
+}
+function sketchUV(e) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, cam);
+  const hit = ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(sketch.n, sketch.o), new V()); if (!hit) return null;
+  const d = hit.sub(sketch.o), s = 0.25;
+  return [Math.round(d.dot(sketch.u) / s) * s, Math.round(d.dot(sketch.v) / s) * s];
+}
+function drawSketch() {
+  const g = sketch.g; while (g.children.length > 1) { const c = g.children.pop(); c.geometry.dispose(); }
+  const w = ([a, b]) => sketch.o.clone().addScaledVector(sketch.u, a).addScaledVector(sketch.v, b);
+  const pts = sketch.pts.map(w); if (sketch.cur) pts.push(w(sketch.cur));
+  if (pts.length > 1) { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xf0b429, depthTest: false })); l.renderOrder = 12; g.add(l); }
+  for (const p of sketch.pts.map(w)) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshBasicMaterial({ color: 0xf0b429, depthTest: false })); d.position.copy(p); d.renderOrder = 12; g.add(d); }
+  if (sketch.cur && sketch.pts.length) { const [a, b] = sketch.cur, [a0, b0] = sketch.pts[sketch.pts.length - 1]; $('#mlabel').hidden = false; $('#mlabel').textContent = `${Math.hypot(a - a0, b - b0).toFixed(2)}"`; const m = w(sketch.cur).project(cam); $('#mlabel').style.left = ((m.x + 1) / 2 * vp.clientWidth) + 'px'; $('#mlabel').style.top = ((1 - m.y) / 2 * vp.clientHeight) + 'px'; }
+}
+function sketchClick(h, e) {
+  if (!sketch) return sketchStart(h, e);
+  const uv = sketchUV(e); if (!uv) return;
+  const [a, b] = uv, f = sketch.pts[0], last = sketch.pts[sketch.pts.length - 1];
+  if (sketch.pts.length >= 3 && Math.hypot(a - f[0], b - f[1]) < 0.2) return sketchFinish();
+  if (Math.hypot(a - last[0], b - last[1]) < 0.01) return;
+  sketch.pts.push(uv); drawSketch();
+}
+function sketchFinish() {
+  if (!sketch || sketch.pts.length < 3) return toast('A plastic piece needs at least 3 corners');
+  const pts = sketch.pts.slice(); if (P.polyArea(pts) < 0.05) return toast('That shape has no area');
+  let a = 0; for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; a += x1 * y2 - x2 * y1; }
+  if (a < 0) pts.reverse();
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(sketch.u, sketch.v, sketch.n)).toArray();
+  const p = { id: uid(), kind: 'plastic', params: { pts, t: 0.0625, color: 'clear' }, pos: sketch.o.toArray().map(r4), quat: q, name: uniqueName('Plastic'), mass: null };
+  cancelModes(); act(() => parts.push(p)); select([p.id]); toast('Plastic piece added. Set its thickness and colour in Properties.');
+}
+
+/* ---------- quick add (Space) ---------- */
+function openQuick() {
+  cancelModes(); const box = $('#quick'); box.hidden = false; $('#qk').value = ''; quickList(); $('#qk').focus();
+}
+let qSel = 0;
+function quickList() {
+  const q = $('#qk').value.trim().toLowerCase();
+  const res = P.LIB.map((l, i) => [l, i]).filter(([l]) => !q || q.split(/\s+/).every(w => (l.name + ' ' + l.cat).toLowerCase().includes(w))).slice(0, 8);
+  qSel = Math.min(qSel, Math.max(0, res.length - 1));
+  $('#qlist').innerHTML = res.map(([l, i], k) => `<button data-i="${i}" class="${k === qSel ? 'on' : ''}">${esc(l.name)}<small>${esc(l.cat)}</small></button>`).join('') || '<p class="hint">No parts match</p>';
+}
+$('#qk').addEventListener('input', () => { qSel = 0; quickList(); });
+$('#qk').addEventListener('keydown', e => {
+  const n = $$('#qlist button').length;
+  if (e.key === 'ArrowDown') { qSel = (qSel + 1) % Math.max(1, n); quickList(); e.preventDefault(); }
+  else if (e.key === 'ArrowUp') { qSel = (qSel - 1 + n) % Math.max(1, n); quickList(); e.preventDefault(); }
+  else if (e.key === 'Enter') { const b = $$('#qlist button')[qSel]; if (b) { $('#quick').hidden = true; startPlace(+b.dataset.i); } e.preventDefault(); }
+  else if (e.key === 'Escape') { $('#quick').hidden = true; e.stopPropagation(); }
+});
+$('#qlist').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $('#quick').hidden = true; startPlace(+b.dataset.i); } });
+
+function cancelModes() {
+  if (place) { scene.remove(place.ghost); place.ghost.material.dispose(); place = null; }
+  if (boltPrev) { scene.remove(boltPrev); boltPrev = null; }
+  if (sketch) { scene.remove(sketch.g); sketch = null; $('#mlabel').hidden = true; }
+  $('#quick').hidden = true; hint();
+}
+function changeLength(d) {
+  const ps = sel.map(partById).filter(p => p && ('holes' in p.params || (p.kind === 'shaft' || p.kind === 'standoff')));
+  if (!ps.length) return;
+  act(() => ps.forEach(p => { if ('holes' in p.params) p.params.holes = Math.max(1, Math.min(70, p.params.holes + d)); else p.params.len = Math.max(0.5, Math.min(24, p.params.len + d * 0.5)); }));
+  toast(ps.length === 1 ? `${ps[0].name}: ${P.sizeText(ps[0])}` : `Changed ${ps.length} parts`);
+}
+
 /* ---------- edit commands ---------- */
 function uniqueName(base) { let n = 1; const names = new Set(parts.map(p => p.name)); while (names.has(`${base} ${n}`)) n++; return `${base} ${n}`; }
 function addPart(i, at) {
@@ -288,9 +553,9 @@ function duplicate() {
   act(() => parts.push(...n)); select(n.map(p => p.id)); setTool('move'); toast(`Duplicated ${n.length} part${n.length > 1 ? 's' : ''}`);
 }
 function del() {
-  if (!sel.length) return; const k = sel.length, ids = new Set(sel);
-  act(() => { parts = parts.filter(p => !ids.has(p.id)); loads = loads.filter(l => !ids.has(l.partId)); });
-  sel = []; select([]); toast(`Deleted ${k} part${k > 1 ? 's' : ''}. Ctrl+Z brings ${k > 1 ? 'them' : 'it'} back.`);
+  if (!sel.length) return; const ids = new Set(sel); parts.forEach(p => { if (p.link && ids.has(p.link)) ids.add(p.id); }); const k = ids.size;
+  sel = []; act(() => { parts = parts.filter(p => !ids.has(p.id)); loads = loads.filter(l => !ids.has(l.partId)); });
+  select([]); toast(`Deleted ${k} part${k > 1 ? 's' : ''}. Ctrl+Z brings ${k > 1 ? 'them' : 'it'} back.`);
 }
 function mirror() {
   if (!sel.length) return;
@@ -423,12 +688,13 @@ function renderLib() {
   }).join('') || '<p class="hint">No parts match.</p>';
 }
 $('#libq').oninput = renderLib;
-$('#lib').addEventListener('click', e => { const b = e.target.closest('.li'); if (b) { addPart(+b.dataset.i); if (innerWidth <= 1000) $('#left').classList.remove('open'); } });
+$('#lib').addEventListener('click', e => { const b = e.target.closest('.li'); if (b) { startPlace(+b.dataset.i); if (innerWidth <= 1000) $('#left').classList.remove('open'); } });
 $('#lib').addEventListener('dragstart', e => { const b = e.target.closest('.li'); if (b) e.dataTransfer.setData('text/plain', 'part:' + b.dataset.i); });
 vp.addEventListener('dragover', e => e.preventDefault());
 vp.addEventListener('drop', e => {
   e.preventDefault(); const d = e.dataTransfer.getData('text/plain'); if (!d.startsWith('part:')) return;
-  const h = pick(e); const at = h ? h.point : groundPoint(e); addPart(+d.slice(5), at);
+  const i = +d.slice(5); if (P.LIB[i].kind === 'plastic') return setTool('sketch');
+  const h = pick(e); const at = h ? h.point : groundPoint(e); addPart(i, at);
 });
 const thumbs = {};
 function makeThumbs() {
@@ -474,7 +740,7 @@ function renderProps() {
     const its = items(), mp = its.length ? A.massProps(its) : null;
     el.innerHTML = `<h2>Design</h2><p class="sec">${parts.length} parts${mp ? ` · ${f1(mp.M)} kg (${f1(lb(mp.M))} lb)` : ''}</p>
       <h3>Shortcuts</h3>
-      ${[['Q / W / E', 'Select, move, rotate'], ['J', 'Joint: face onto face'], ['M', 'Measure'], ['L', 'Add a force'], ['Ctrl+D', 'Duplicate'], ['Shift+M', 'Mirror across centre'], ['Delete / X', 'Delete'], ['H / Alt+H', 'Hide / show all'], ['F', 'Fit to view'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Ctrl+Z', 'Undo'], ['Shift+A', 'Search parts']].map(([k, d]) => `<div class="rowi"><span>${d}</span><span>${k}</span></div>`).join('')}
+      ${[['Space', 'Quick add a part by name'], ['C', 'Place a C-channel'], ['R / T', 'While placing: turn / stand up'], ['[ / ]', 'Shorter / longer (Shift: 5 holes)'], ['B', 'Bolt tool'], ['Shift+B', 'Auto-bolt overlaps'], ['P', 'Sketch plastic'], ['Q / W / E', 'Select, move, rotate'], ['J', 'Joint: face onto face'], ['M', 'Measure'], ['L', 'Add a force'], ['Ctrl+D', 'Duplicate'], ['Shift+M', 'Mirror across centre'], ['Delete / X', 'Delete'], ['H / Alt+H', 'Hide / show all'], ['F', 'Fit to view'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Ctrl+Z', 'Undo'], ['Shift+A', 'Search parts']].map(([k, d]) => `<div class="rowi"><span>${d}</span><span>${k}</span></div>`).join('')}
       <p class="note">Mouse: left-drag orbits, right-drag or middle-drag pans, scroll zooms. On touch, one finger orbits and two fingers pan and zoom.</p>`;
     return;
   }
@@ -685,7 +951,7 @@ $('#an-arm').addEventListener('change', e => { const k = e.target.dataset.arm; i
 
 // build tab
 function buildOrder() {
-  const rank = { channel: 0, angle: 0, bar: 0, standoff: 1, bearing: 2, shaft: 3, motor: 4, gear: 5, wheel: 6, cylinder: 7, tank: 7, battery: 8, brain: 8, radio: 8 };
+  const rank = { channel: 0, angle: 0, bar: 0, plastic: 0.5, spacer: 0.6, screw: 0.7, nut: 0.8, standoff: 1, bearing: 2, shaft: 3, collar: 3.5, motor: 4, gear: 5, wheel: 6, cylinder: 7, tank: 7, battery: 8, brain: 8, radio: 8 };
   return parts.filter(p => !p.hidden).slice().sort((a, b) => (rank[a.kind] - rank[b.kind]) || (a.pos[1] - b.pos[1]) || (a.pos[2] - b.pos[2])).map(p => p.id);
 }
 function renderBuild() {
@@ -706,7 +972,7 @@ function renderBuild() {
     <table class="tbl"><thead><tr><th>Part</th><th>Size</th><th class="n">Qty</th><th class="n">Mass</th></tr></thead><tbody>
     ${B.map(b => `<tr><td>${esc(b.label)}${b.mat === 'steel' ? ' (steel)' : ''}</td><td>${esc(b.size)}</td><td class="n">${b.qty}</td><td class="n">${Math.round(b.mass * 1000)} g</td></tr>`).join('')}
     </tbody></table>
-    <p class="note">Hardware, estimated from contacts between parts: about ${joints * 2} #8-32 screws and ${joints * 2} nuts, ${shafts * 2} shaft collars, and spacers to fill gaps.</p>
+    <p class="note">${parts.some(p => p.kind === 'screw') ? 'Screws and nuts are counted from the model.' : `No screws placed yet (B or Shift+B). Estimate from contacts: about ${joints * 2} screws and nuts.`} Plan on ${shafts * 2} shaft collars.</p>
     <div class="btns"><button class="btn" id="bom-copy">Copy parts list (CSV)</button></div>
     <h3>Cut list</h3>
     ${cuts.length ? cuts.map(c => `<div class="step"><b>${esc(c.key)}</b><div class="note">${c.bins.length} stock piece${c.bins.length > 1 ? 's' : ''} of ${c.stock} ${c.unit}</div>${c.bins.map((b, i) => `<div class="rowi"><span>Stock ${i + 1}</span><span>${b.cuts.join(' + ')} ${c.unit}${b.left ? `, ${b.left} spare` : ''}</span></div>`).join('')}</div>`).join('') : '<p class="note">No metal to cut.</p>'}
@@ -748,7 +1014,7 @@ const CMDS = {
   undo, redo,
 };
 $$('[data-cmd]').forEach(b => b.onclick = () => CMDS[b.dataset.cmd]());
-$$('#tools button').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+$$('#tools button').forEach(b => b.onclick = () => b.dataset.act === 'autobolt' ? autoBolt() : setTool(b.dataset.tool));
 $$('#views button').forEach(b => b.onclick = () => {
   const v = b.dataset.view;
   if (v === 'ortho') toggleOrtho(); else if (v === 'wire') { wire = !wire; b.setAttribute('aria-pressed', wire); sync(); } else if (v === 'frame') frame(); else view(v);
@@ -760,6 +1026,22 @@ $('#tgl-right').onclick = () => { $('#right').classList.toggle('open'); $('#left
 addEventListener('keydown', e => {
   if (e.target.matches('input,textarea,select') || !$('#modal').hidden) { if (e.key === 'Escape') $('#modal').hidden = true; return; }
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (place && !mod) {
+    if (k === 'r') { place.yaw = (place.yaw + (e.shiftKey ? 3 : 1)) % 4; return; }
+    if (k === 't') { place.tilt = (place.tilt + 1) % 4; return; }
+    if (k === '[' || k === ']') { placeLength((k === ']' ? 1 : -1) * (e.shiftKey ? 5 : 1)); return; }
+    if (k === 'escape') { cancelModes(); return; }
+  }
+  if (sketch) {
+    if (k === 'enter') { sketchFinish(); return; }
+    if (k === 'backspace') { e.preventDefault(); if (sketch.pts.length > 1) { sketch.pts.pop(); drawSketch(); } return; }
+    if (k === 'escape') { cancelModes(); return; }
+  }
+  if (k === ' ') { e.preventDefault(); openQuick(); return; }
+  if (!mod && (k === '[' || k === ']' || k === '{' || k === '}')) { changeLength((k === ']' || k === '}' ? 1 : -1) * (e.shiftKey ? 5 : 1)); return; }
+  if (!mod && k === 'b') { if (e.shiftKey) autoBolt(); else setTool('bolt'); return; }
+  if (!mod && k === 'p') { setTool('sketch'); return; }
+  if (!mod && k === 'c') { startPlace(P.LIB.findIndex(l => l.kind === 'channel')); return; }
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if (mod && k === 'y') { e.preventDefault(); redo(); }
   else if (mod && k === 'd') { e.preventDefault(); duplicate(); }
@@ -780,7 +1062,7 @@ addEventListener('keydown', e => {
   else if (k === 'a' && e.shiftKey) { e.preventDefault(); openTab('left', 'lib'); $('#libq').focus(); }
   else if (k === 'z') { $('[data-view=wire]').click(); }
   else if (k === '1') view('front'); else if (k === '3') view('right'); else if (k === '7') view('top'); else if (k === '0') view('iso'); else if (k === '5') toggleOrtho();
-  else if (k === 'escape') { if (tool !== 'select') setTool('select'); else select([]); clearMeasure(); }
+  else if (k === 'escape') { if (tool !== 'select') setTool('select'); else select([]); clearMeasure(); cancelModes(); }
 });
 
 /* ---------- render loop ---------- */

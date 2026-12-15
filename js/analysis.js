@@ -1,6 +1,7 @@
 // Engineering analysis: mass and balance, 3D frame stress (direct stiffness method), drivetrain and arm friction.
 import * as THREE from 'three';
-import { KINDS, partMass, beamInfo, SCREW, IN, circSection, gearPitchRadius, label, sizeText } from './parts.js';
+import { KINDS, partMass, beamInfo, SCREW, IN, circSection, gearPitchRadius, label, sizeText, polyArea } from './parts.js';
+const sizeArea = p => polyArea(p.params.pts);
 const V = THREE.Vector3;
 const G0 = 9.81;
 
@@ -331,7 +332,7 @@ export function bom(parts) {
     const e = g.get(k) || { label: label(p), size: sizeText(p), mat: p.params.mat, qty: 0, mass: 0, kind: p.kind };
     e.qty++; e.mass += partMass(p); g.set(k, e);
   }
-  const order = ['channel', 'angle', 'bar', 'standoff', 'shaft', 'gear', 'bearing', 'wheel', 'motor', 'brain', 'battery', 'radio', 'cylinder', 'tank'];
+  const order = ['channel', 'angle', 'bar', 'plastic', 'standoff', 'shaft', 'gear', 'bearing', 'wheel', 'motor', 'brain', 'battery', 'radio', 'cylinder', 'tank', 'screw', 'nut', 'spacer', 'collar'];
   return [...g.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.label.localeCompare(b.label));
 }
 export function cutList(parts) {
@@ -340,11 +341,13 @@ export function cutList(parts) {
     let key, len, stock;
     if (['channel', 'angle', 'bar'].includes(p.kind)) { key = `${label(p)} (${p.params.mat === 'steel' ? 'steel' : 'aluminum'})`; len = p.params.holes; stock = p.params.across >= 5 && p.kind === 'bar' ? 25 : 35; }
     else if (p.kind === 'shaft') { key = label(p); len = p.params.len; stock = 12; }
+    else if (p.kind === 'plastic') { key = `Polycarbonate ${p.params.t === 0.125 ? '1/8"' : p.params.t === 0.03125 ? '1/32"' : '1/16"'} (${p.params.color})`; const e = groups.get(key) || { key, unit: 'sq in', stock: 0, pieces: [], plastic: true }; e.pieces.push(Math.round(sizeArea(p) * 10) / 10); groups.set(key, e); continue; }
     else continue;
     const e = groups.get(key) || { key, unit: p.kind === 'shaft' ? 'in' : 'holes', stock, pieces: [] };
     e.pieces.push(len); groups.set(key, e);
   }
   for (const e of groups.values()) {
+    if (e.plastic) { e.bins = [{ cuts: e.pieces, left: 0 }]; continue; }
     const bins = [];
     for (const L of [...e.pieces].sort((a, b) => b - a)) {
       const fit = bins.find(b => b.left >= L);

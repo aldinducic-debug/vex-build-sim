@@ -39,6 +39,13 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 | Action | Mouse / key |
 | --- | --- |
 | Orbit / pan / zoom | Left-drag / right- or middle-drag / scroll |
+| Add a part | Click it in the library (or Space and type), then click where it goes |
+| While placing | R turn, T stand up, [ ] shorter/longer (Shift: 5 holes), Shift-click keep placing, Esc stop |
+| Quick C-channel | C |
+| Bolt one hole | B, then click a hole (screw length picked from the stack) |
+| Auto-bolt | Shift+B: bolts every pair of touching parts whose holes line up (selection only, if any) |
+| Sketch polycarbonate | P, click a face or the floor, click corners, Enter to finish |
+| Change length of selection | [ / ] |
 | Select, move, rotate | Q, W (or G), E (or R) |
 | Joint, measure, force | J, M, L |
 | Duplicate, mirror, delete | Ctrl+D, Shift+M, Delete or X |

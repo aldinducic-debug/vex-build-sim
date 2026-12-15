@@ -104,7 +104,7 @@ input[type=range]{width:100%}
 #modal textarea{height:240px;font-size:13px}
 .mrow{display:flex;gap:8px;margin-top:10px}
 .mrow button{min-height:36px;padding:0 14px;border-radius:6px;border:1px solid var(--line);background:var(--bg3)}
-#toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);background:#111;border:1px solid var(--line);color:#fff;padding:8px 14px;border-radius:8px;z-index:11;font-size:13px}
+#toast{position:fixed;left:50%;top:100px;transform:translateX(-50%);background:#111;border:1px solid var(--line);color:#fff;padding:8px 14px;border-radius:8px;z-index:11;font-size:13px}
 @media(max-width:1000px){
   #app{grid-template-columns:minmax(0,1fr);grid-template-areas:"bar" "vp" "st"}
   .panel{position:fixed;top:44px;bottom:28px;width:min(340px,88vw);z-index:5;box-shadow:0 0 30px rgba(0,0,0,.5);display:none}
@@ -117,3 +117,12 @@ input[type=range]{width:100%}
 }
 @media(max-width:560px){#views{top:auto;bottom:10px;right:10px}#snapbox,#hint{display:none}#legend{bottom:56px}#tools button{width:44px;padding:8px 0}#tools button span{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#tools .sep{display:block;height:1px;background:var(--line);margin:3px 6px}
+#quick{position:absolute;left:50%;top:12px;transform:translateX(-50%);width:min(420px,calc(100% - 140px));background:var(--bg1);border:1px solid var(--acc);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:20;overflow:hidden}
+#quick[hidden]{display:none}
+#qk{width:100%;box-sizing:border-box;padding:10px 12px;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);font-size:15px;outline:none}
+#qlist{max-height:300px;overflow:auto}
+#qlist button{display:flex;justify-content:space-between;width:100%;padding:7px 12px;background:none;border:0;color:var(--ink);font-size:14px;text-align:left}
+#qlist button small{color:var(--mute)}
+#qlist button.on,#qlist button:hover{background:var(--acc);color:#fff}
+#qlist button.on small{color:#dfe8ff}
