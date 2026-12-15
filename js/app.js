@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { OBB } from 'three/addons/math/OBB.js';
 import * as P from './parts.js';
 import * as A from './analysis.js';
-import { starter, fourBar, slideLift, claw } from './templates.js';
+import { starter, fourBar, slideLift, claw, cascadeLift } from './templates.js';
 import * as M from './models.js';
 import * as RC from './robotcheck.js';
 import * as MO from './motion.js';
@@ -116,7 +117,7 @@ let stringing = null;
 function stringAnchor(h) {
   if (!h) return null;
   const p = partById(h.id); if (p.kind === 'string') return null;
-  if (p.kind === 'sprocket') return { partId: h.id, local: [0, 0, 0] };   // chain runs between sprocket centres
+  if (p.kind === 'sprocket' || p.kind === 'pulley') return { partId: h.id, local: [0, 0, 0] };   // chain and winch rope run from the centre
   const m = meshes.get(h.id), inv = m.matrixWorld.clone().invert();
   const hole = P.holeAt(p, h.point.clone().applyMatrix4(inv), h.n.clone().transformDirection(inv));
   const local = hole ? new V(...hole.p) : h.point.clone().applyMatrix4(inv);
@@ -318,7 +319,7 @@ const HINTS = {
 let mate = null;
 // One key places each common part.
 const QUICK = { c: 'C-channel 1×2×1', a: 'Angle 2×2', d: 'Standoff', n: 'Nylon spacer', k: 'Shaft collar', t: 'High-strength shaft 1/4"', o: 'Omni wheel 3.25"', y: 'Gear 36T', u: 'V5 Smart Motor 11W',
-  'Shift+s': 'Linear slide rail', 'Shift+t': 'Slide truck', 'Shift+g': 'Rack gear', 'Shift+p': 'Pneumatic cylinder', 'Shift+f': 'Flat bar 2×', 'Shift+c': 'C-channel 1×5×1' };
+  'Shift+s': 'Linear slide rail', 'Shift+t': 'Slide truck', 'Shift+g': 'Rack gear', 'Shift+p': 'Pneumatic cylinder', 'Shift+f': 'Flat bar 2×', 'Shift+c': 'C-channel 1×5×1', 'Shift+w': 'Pulley (string spool)' };
 const keyOf = name => { const k = Object.keys(QUICK).find(x => QUICK[x] === name); return k ? k.replace('Shift+', 'Shift+').replace(/(^|\+)([a-z])$/, (m, a, b) => a + b.toUpperCase()) : ''; };
 const KEYS = [['Build', [['Space', 'Find any part by name'], ['B / V', 'Bolt / pivot bolt (a hinge)'], ['Shift+B', 'Auto-bolt every overlap'], ['S', 'String or rubber band'], ['P', 'Sketch polycarbonate'], ['I', 'Insert a part design from this project'], ['[ / ]', 'Shorter / longer by a hole (Shift: 5)'], ['R / T', 'While placing: turn / stand up']]],
   ['Parts', Object.entries(QUICK).map(([k, n]) => [keyOf(n), n])],
@@ -566,9 +567,82 @@ function boltClick(h) {
   if (boltPrev) { scene.remove(boltPrev); boltPrev = null; }
 }
 
+/* ---------- snap to fit: seat moved parts flush on the parts they overlap, holes lined up ---------- */
+// Metal is modelled as its thin plates (floor, walls, lips). A part dropped into another, or just short of it, is
+// moved the least distance that leaves a plate lying flat on a plate of the other part, with the hole grids lined up
+// and nothing passing through anything. Then auto-bolt can screw the overlap.
+function platesOf(p, shrink = 0) {
+  const m = meshes.get(p.id); if (!m) return [];
+  m.updateMatrixWorld();
+  const R = new THREE.Matrix3().setFromMatrix4(m.matrixWorld), o = P.latticeOffset(p.kind);
+  return P.holePlates(p).map((pl, i) => {
+    const c = new V((pl.b.x[0] + pl.b.x[1]) / 2, (pl.b.y[0] + pl.b.y[1]) / 2, (pl.b.z[0] + pl.b.z[1]) / 2);
+    const h = new V((pl.b.x[1] - pl.b.x[0]) / 2, (pl.b.y[1] - pl.b.y[0]) / 2, (pl.b.z[1] - pl.b.z[0]) / 2).subScalar(shrink).max(new V(1e-4, 1e-4, 1e-4));
+    const n = new V(pl.axis === 'x' ? 1 : 0, pl.axis === 'y' ? 1 : 0, pl.axis === 'z' ? 1 : 0).transformDirection(m.matrixWorld);
+    const hole = new V(o.x, o.y, o.z); hole[pl.axis] = c[pl.axis];
+    return { p, pl, m, n, ob: new OBB(c.clone().applyMatrix4(m.matrixWorld), h, R.clone()), hole: hole.applyMatrix4(m.matrixWorld), key: p.id + ':' + i };
+  });
+}
+function seatFind(ids) {
+  const set = new Set(ids), moved = parts.filter(p => set.has(p.id) && !P.isHardware(p.kind) && P.holePlates(p).length);
+  if (!moved.length) return 0;
+  const others = parts.filter(p => !set.has(p.id) && !p.hidden && p.kind !== 'string' && !P.isHardware(p.kind) && P.holePlates(p).length && meshes.get(p.id)?.visible);
+  const mine = moved.flatMap(p => platesOf(p, 0.012)), theirs = others.flatMap(p => platesOf(p, 0.012));
+  const mineF = moved.flatMap(p => platesOf(p)), near = theirs.filter(b => mine.some(a => a.ob.center.distanceTo(b.ob.center) < a.ob.halfSize.length() + b.ob.halfSize.length() + 1.8));
+  if (!near.length) return 0;
+  const hits = T => { for (const a of mine) { const oa = a.ob.clone(); oa.center.add(T); for (const b of near) if (oa.intersectsOBB(b.ob)) return true; } return false; };
+  const overlapping = hits(new V());
+  const span = (ob, n) => { const e = ob.rotation.elements, r = Math.abs(n.x * e[0] + n.y * e[1] + n.z * e[2]) * ob.halfSize.x + Math.abs(n.x * e[3] + n.y * e[4] + n.z * e[5]) * ob.halfSize.y + Math.abs(n.x * e[6] + n.y * e[7] + n.z * e[8]) * ob.halfSize.z, c = ob.center.dot(n); return [c - r, c + r]; };
+  const thFull = new Map(others.flatMap(p => platesOf(p)).map(x => [x.key, x]));
+  let best = null;
+  for (const a of mineF) for (const b of near) {
+    const n = b.n; if (Math.abs(a.n.dot(n)) < 0.995) continue;
+    const bf = thFull.get(b.key); if (!bf) continue;
+    // only plates that already overlap face-on (or nearly)
+    const [a0, a1] = span(a.ob, n), [b0, b1] = span(bf.ob, n), e = bf.ob.rotation.elements;
+    if ([0, 1, 2].filter(i => 'xyz'[i] !== bf.pl.axis).some(i => { const u = new V(e[i * 3], e[i * 3 + 1], e[i * 3 + 2]), sa = span(a.ob, u), sb = span(bf.ob, u); return Math.max(sa[0], sb[0]) > Math.min(sa[1], sb[1]) - 0.2; })) continue;
+    for (const sN of [b1 - a0, b0 - a1]) {
+      if (!overlapping && Math.abs(sN) > 0.06) continue;
+      const T = n.clone().multiplyScalar(sN);
+      // line the holes up: put a hole of the moving plate on the other part's grid
+      const inv = bf.m.matrixWorld.clone().invert(), lp = a.hole.clone().add(T).applyMatrix4(inv), o = P.latticeOffset(bf.p.kind), fix = new V();
+      for (const ax of ['x', 'y', 'z']) if (ax !== bf.pl.axis) fix[ax] = Math.round((lp[ax] - o[ax]) / P.PITCH) * P.PITCH + o[ax] - lp[ax];
+      const fl = fix.length(); if (fl > 1e-6) T.add(fix.transformDirection(bf.m.matrixWorld).multiplyScalar(fl));
+      const d = T.length(); if (d > (overlapping ? 1.6 : 0.4) || (best && d >= best.d)) continue;
+      if (!hits(T)) best = { T, d };
+    }
+  }
+  return best || (overlapping ? -1 : 0);
+}
+let seatFlip = false;
+function seatSel(ids) {
+  seatFlip = false;
+  const set = new Set(ids), moved = parts.filter(p => set.has(p.id) && !P.isHardware(p.kind) && P.holePlates(p).length);
+  if (!moved.length) return 0;
+  const all = new Set([...ids, ...hardwareOf(moved.map(p => p.id)).carry]), group = parts.filter(p => all.has(p.id));
+  const shift = T => { for (const p of group) p.pos = new V(...p.pos).add(T).toArray().map(r4); sync(); };
+  let r = seatFind(ids);
+  if (r && r !== -1) { if (r.d < 1e-3) return 0; shift(r.T); return r.d; }
+  if (r !== -1) return 0;
+  // no flush spot this way round: try the moved part turned over (open side down, or end for end)
+  const prim = moved[moved.length - 1], q0 = new THREE.Quaternion(...prim.quat), c = new THREE.Box3().setFromObject(meshes.get(prim.id)).getCenter(new V());
+  const save = group.map(p => [p, [...p.pos], [...p.quat]]);
+  for (const ax of [new V(1, 0, 0), new V(0, 1, 0)]) {
+    const R = new THREE.Quaternion().setFromAxisAngle(ax.applyQuaternion(q0).normalize(), Math.PI);
+    for (const p of group) { p.pos = new V(...p.pos).sub(c).applyQuaternion(R).add(c).toArray(); p.quat = R.clone().multiply(new THREE.Quaternion(...p.quat)).toArray().map(v => Math.round(v * 1e6) / 1e6); }
+    sync(); r = seatFind(ids);
+    if (r && r !== -1) { shift(r.T); seatFlip = true; return r.d + 0.001; }
+    for (const [p, a, b] of save) { p.pos = [...a]; p.quat = [...b]; }
+    sync();
+  }
+  return -1;
+}
+
 /* ---------- auto-bolt: find overlapping metal and bolt shared holes ---------- */
 function autoBolt() {
+  const sp = sel.length ? Math.max(0, seatSel(sel)) : 0;
   const r = findBolts(sel.length ? new Set(sel) : null);
+  if (sp && !r.added.length) { changed(); return toast('Snapped flush, but no holes line up to bolt.'); }
   if (!r.added.length) return toast('No overlapping holes to bolt. Lay parts flat on each other so their holes line up.');
   act(() => pushNamed(r.added));
   toast(boltMsg(r));
@@ -576,6 +650,8 @@ function autoBolt() {
 const boltMsg = r => [r.screws ? `${r.screws} screw${r.screws > 1 ? 's' : ''}` : '', r.pivots ? `${r.pivots} pivot${r.pivots > 1 ? 's' : ''} (one shared hole)` : ''].filter(Boolean).join(' and ') + ' added';
 // Bolt parts right after they are dropped, joined or moved, if Auto-bolt is on. Same undo step as the move.
 function afterDrop(ids, pre = '') {
+  const sn = $('#autoS').checked ? seatSel(ids) : 0;
+  if (sn > 0) { changed(); pre += seatFlip ? 'Turned over and snapped flush. ' : 'Snapped flush. '; } else if (sn < 0) pre += 'These parts pass through each other and can\'t sit flush this way round: turn one over (T while placing, or the rotate tool). ';
   if (!$('#autoB').checked) { if (pre) toast(pre.trim()); return; }
   const r = findBolts(new Set(ids));
   if (!r.added.length) { if (pre) toast(pre.trim()); return; }
@@ -1020,7 +1096,7 @@ const rodGeo = new THREE.CylinderGeometry(0.09, 0.09, 1, 12), rodMat = new THREE
 function motionState() {
   if (mo && mo.ver === ver) return mo;
   motionRest();
-  const its = items(), mech = MO.build(its, A, { chains: parts.filter(p => p.kind === 'string' && p.params.type === 'chain' && !p.hidden).map(p => p.params.anchors.map(a => a.partId)) });
+  const strs = parts.filter(p => p.kind === 'string' && !p.hidden), its = items(), mech = MO.build(its, A, { chains: strs.filter(p => p.params.type === 'chain').map(p => p.params.anchors.map(a => a.partId)), ropes: strs.filter(p => p.params.type === 'rope').map(p => ({ id: p.id, anchors: p.params.anchors })) });
   const drivers = [...mech.drivers.filter((d, i, a) => a.findIndex(x => x.motor === d.motor) === i), ...mech.pistons];
   const order = { lift: 0, piston: 1, other: 2, intake: 3, drive: 4 };
   drivers.sort((a, b) => (order[a.type === 'piston' ? 'piston' : a.motor.p.params.role] ?? 5) - (order[b.type === 'piston' ? 'piston' : b.motor.p.params.role] ?? 5));
@@ -1120,8 +1196,9 @@ function renderMotion() {
     <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">3</b><span style="text-align:left">For a linkage, overlap two bars at <b>one</b> hole: Auto-bolt makes it a pivot. Two or more shared holes bolt solid.</span></div>
     <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">4</b><span style="text-align:left">Rubber bands (String tool, S) are counted in the torque.</span></div>
     <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">5</b><span style="text-align:left">To slide: bolt a <b>slide rail</b> to the frame and a <b>slide truck</b> on it, then bolt the moving stage to the truck. A <b>rack gear</b> on the stage, meshed with a gear on a motor shaft, drives it.</span></div>
-    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">6</b><span style="text-align:left">Claws and wings: mount a <b>pneumatic cylinder</b> with its barrel end on the frame and its rod end on the part that pivots. Pick it in the list above.</span></div>
-    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">7</b><span style="text-align:left">A bar on a shaft spins on it unless the app can tell otherwise. Set <b>On a shaft</b> in Properties to choose.</span></div>`;
+    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">6</b><span style="text-align:left">Cascade: put a <b>pulley</b> (Shift+W) on a motor shaft and run a rope (S) from it, over the top of the frame, to the bottom of stage 1. A second rope from the frame, over the top of stage 1, to the bottom of stage 2 makes stage 2 rise twice as fast.</span></div>
+    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">7</b><span style="text-align:left">Claws and wings: mount a <b>pneumatic cylinder</b> with its barrel end on the frame and its rod end on the part that pivots. Pick it in the list above.</span></div>
+    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">8</b><span style="text-align:left">A bar on a shaft spins on it unless the app can tell otherwise. Set <b>On a shaft</b> in Properties to choose.</span></div>`;
   if (!S.drivers.length) { el.innerHTML = `<h2>Motion</h2><p class="sec">No motor has a shaft in it and no cylinder links two parts yet, so nothing can move.</p>${guide}`; return; }
   const pist = d.type === 'piston';
   const opts = S.drivers.map(x => `<option value="${esc(x.motor.p.id)}"${x === d ? ' selected' : ''}>${esc(x.motor.p.name)} (${x.type === 'piston' ? `piston, ${x.motor.p.params.stroke}" stroke` : `${esc(x.motor.p.params.role)}, ${x.motor.p.params.cart} rpm`})</option>`).join('');
@@ -1594,6 +1671,7 @@ const CMDS = {
   starter: () => { newDesign('robot', 'Starter robot', starter(uid)); toast('Starter robot loaded'); },
   fourbar: () => { newDesign('part', 'Four-bar lift', fourBar(uid)); const r = findBolts(null); if (r.added.length) { pushNamed(r.added); changed(); } openTab('right', 'motion'); toast(`Four-bar lift: ${boltMsg(r)}. Press Play in Motion.`); },
   slide: () => { newDesign('part', 'Slide lift', slideLift(uid)); const r = findBolts(null); if (r.added.length) { pushNamed(r.added); changed(); } openTab('right', 'motion'); toast(`Slide lift: ${boltMsg(r)}. Press Play in Motion.`); },
+  cascade: () => { newDesign('part', 'Cascade lift', cascadeLift(uid)); const r = findBolts(null); if (r.added.length) { pushNamed(r.added); changed(); } openTab('right', 'motion'); toast(`Cascade lift: ${boltMsg(r)}. Press Play in Motion.`); },
   claw: () => { newDesign('part', 'Pneumatic claw', claw(uid)); const r = findBolts(null); if (r.added.length) { pushNamed(r.added); changed(); } openTab('right', 'motion'); toast(`Pneumatic claw: ${boltMsg(r)}. Press Play in Motion.`); },
   open: () => $('#file').click(), save: saveFile,
   copy: () => copyText(JSON.stringify(project()), 'Design copied as JSON'),
@@ -1608,7 +1686,8 @@ const closeFile = () => { fileMenu.hidden = true; fileBtn.setAttribute('aria-exp
 fileBtn.onclick = e => { e.stopPropagation(); fileMenu.hidden = !fileMenu.hidden; fileBtn.setAttribute('aria-expanded', !fileMenu.hidden); };
 fileMenu.addEventListener('click', closeFile); addEventListener('click', e => { if (!e.target.closest('.dd')) closeFile(); });
 addEventListener('keydown', e => { if (e.key === 'Escape') closeFile(); });
-try { $('#autoB').checked = localStorage.getItem('vexsim:autobolt') !== '0'; } catch { }
+try { $('#autoB').checked = localStorage.getItem('vexsim:autobolt') !== '0'; $('#autoS').checked = localStorage.getItem('vexsim:autosnap') !== '0'; } catch { }
+$('#autoS').onchange = e => { try { localStorage.setItem('vexsim:autosnap', e.target.checked ? '1' : '0'); } catch { } toast(e.target.checked ? 'Snap to fit on: dropped parts sit flush on what they overlap, holes lined up' : 'Snap to fit off'); };
 $('#autoB').onchange = e => { try { localStorage.setItem('vexsim:autobolt', e.target.checked ? '1' : '0'); } catch { } toast(e.target.checked ? 'Auto-bolt on: overlapping holes bolt together, one shared hole makes a pivot' : 'Auto-bolt off'); };
 $$('#views button').forEach(b => b.onclick = () => {
   const v = b.dataset.view;
@@ -1926,4 +2005,4 @@ setTimeout(makeThumbs, 50);
   for (let i = 0; i < rest.length; i += 8) { const b = rest.slice(i, i + 8); await Promise.all(b.map(get)); makeThumbs(b.map(idx)); }
   sync();
 })();
-window.__vexsim = { fourbar: () => CMDS.fourbar(), CMDS, get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO, get groups() { return groups; }, get sel() { return sel; }, PR, hdlG };
+window.__vexsim = { fourbar: () => CMDS.fourbar(), CMDS, get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO, get groups() { return groups; }, get sel() { return sel; }, PR, hdlG, changed: () => changed(), afterDrop: (ids) => afterDrop(ids), seatSel: ids => seatSel(ids) };

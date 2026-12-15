@@ -288,7 +288,7 @@ kbd{font:12px ui-monospace,Menlo,monospace;color:var(--mute)}
 .hnew svg{grid-row:1/3;width:40px;height:40px;fill:var(--acc);color:var(--acc)}
 .hnew button[data-new=part] svg{fill:#cdb6ff}
 .hnew b{font-size:15px}.hnew span{color:var(--mute);font-size:13px}
-.hnew.ex{grid-template-columns:repeat(4,minmax(0,1fr))}
+.hnew.ex{grid-template-columns:repeat(5,minmax(0,1fr))}
 .hnew.ex button{grid-template-columns:1fr}
 .hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
 .hcard{background:var(--bg1);border:1px solid var(--line);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:4px}

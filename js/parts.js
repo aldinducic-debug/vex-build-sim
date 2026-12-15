@@ -129,6 +129,12 @@ function sprocketGeo(p) {
   g.translate(0, 0, -0.1); g.rotateY(Math.PI / 2);
   return merge([prep(g, 0x2f7a4a), prep(cylX(0.3, 0.32, -0.16, 18), 0x26282c)]);
 }
+// rope pulley and winch drum: the rope winds on the core (radius PULLEY[type].r)
+export const PULLEY = { pulley: { name: 'Pulley 1.125"', r: 0.42, R: 0.563, w: 0.375 }, drum: { name: 'Winch drum', r: 0.5, R: 0.695, w: 1.556 } };
+function pulleyGeo(p) {
+  const T = PULLEY[p.type] || PULLEY.pulley, f = Math.min(0.1, T.w * 0.2);
+  return merge([prep(cylX(T.R, f, -T.w / 2, 28), 0x2b2d31), prep(cylX(T.r, T.w - 2 * f, -T.w / 2 + f, 28), 0x3a3d42), prep(cylX(T.R, f, T.w / 2 - f, 28), 0x2b2d31)]);
+}
 function wheelGeo(p) {
   const r = p.d / 2, w = p.d >= 4 ? 1.15 : 1.0, out = [];
   if (p.type === 'flex') {
@@ -211,6 +217,8 @@ export const KINDS = {
   wheel:   { cat: 'Wheels', label: p => `${p.type === 'omni' ? 'Omni' : p.type === 'flex' ? 'Flex' : 'Traction'} wheel ${p.d}"`, size: p => `${p.d}" dia.${p.type === 'flex' ? ', squishy: grabs game objects' : ''}`,
     fields: [sel('d', 'Diameter', [[2, '2"'], [2.75, '2.75"'], [3, '3"'], [3.25, '3.25"'], [4, '4"']]), sel('type', 'Type', [['omni', 'Omni'], ['traction', 'Traction'], ['flex', 'Flex (intake)']])],
     geo: wheelGeo, sym: () => ({ axis: 0, c: 0 }), mass: p => p.type === 'flex' ? 0.012 * p.d : ({ 2.75: 0.07, 3.25: 0.1, 4: 0.17 }[p.d] || 0.1) * (p.type === 'omni' ? 1 : 0.8) },
+  pulley:  { cat: 'Motion', label: p => (PULLEY[p.type] || PULLEY.pulley).name, size: p => `rope winds on a ${fmtIn((PULLEY[p.type] || PULLEY.pulley).r * 2)} core: put it on a motor shaft to pull a string`,
+    fields: [sel('type', 'Type', [['pulley', 'Pulley 1.125"'], ['drum', 'Winch drum']])], geo: pulleyGeo, sym: () => ({ axis: 0, c: 0 }), mass: p => p.type === 'drum' ? 0.02 : 0.008 },
   sprocket:{ cat: 'Motion', label: p => `Sprocket ${p.teeth}T`, size: p => `${fmtIn(sprocketR(p.teeth) * 2)} pitch dia., high-strength chain`,
     fields: [sel('teeth', 'Teeth', [6, 12, 18, 24, 30].map(t => [t, `${t}T`]))], geo: sprocketGeo, sym: () => ({ axis: 0, c: 0 }),
     mass: p => Math.PI * (sprocketR(p.teeth) * IN) ** 2 * 0.2 * IN * 1150 * 0.6 + 0.003 },
@@ -281,6 +289,8 @@ export const LIB = [
   ...[12, 36, 48, 60, 72, 84].map(t => ['Motion', `Gear ${t}T`, 'gear', { teeth: t }]),
   ['Motion', 'Bearing flat', 'bearing', {}],
   ...[12, 18, 24, 30].map(t => ['Motion', `Sprocket ${t}T`, 'sprocket', { teeth: t }]),
+  ['Motion', 'Pulley (string spool)', 'pulley', { type: 'pulley' }],
+  ['Motion', 'Winch drum', 'pulley', { type: 'drum' }],
   ['Motion', 'Linear slide rail', 'rail', { holes: 24 }],
   ['Motion', 'Slide truck', 'truck', { holes: 4 }],
   ['Motion', 'Rack gear', 'rack', { holes: 5 }],
@@ -342,6 +352,7 @@ export function realName(kind, p) {
     case 'gear': return pick(`Motion/Gears/HS ${p.teeth}T Gear`);
     case 'wheel': return p.type === 'flex' ? null : pick(`Motion/Wheels/${p.d} ${p.type === 'omni' ? 'Omni' : 'Traction'} Wheel`);
     case 'sprocket': return pick(`Motion/Sprockets/HS ${p.teeth}T Sprocket`);
+    case 'pulley': return pick(p.type === 'drum' ? 'Motion/Advanced/Winch Drum' : 'Motion/Advanced/Pulley');
     case 'motor': return p.watt === 11 ? pick('Electronics/V5 Motor Simple') : null;
     case 'brain': return pick('Electronics/V5 Brain Simple');
     case 'battery': return pick('Electronics/V5 Battery Simple');

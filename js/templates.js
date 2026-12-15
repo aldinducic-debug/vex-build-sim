@@ -89,3 +89,29 @@ export function claw(uid) {
   add('Claw cylinder', 'cylinder', { stroke: 2, state: 'in' }, [0.4, 1.05, 3], q([0, 1, 0], [1, 0, 0]));
   return { name: 'Pneumatic claw', parts: P, loads: [] };
 }
+
+// Two-stage cascade lift: stage 1 rides the frame's rail, stage 2 rides stage 1's rail.
+// A winch on the motor pulls stage 1 up; a second rope (frame → over the top of stage 1 → stage 2) makes stage 2 rise twice as fast.
+export function cascadeLift(uid) {
+  const P = [], t = 0.04;
+  const add = (name, kind, params, pos, quat = I) => { const p = { id: uid(), name, kind, params, pos, quat }; P.push(p); return p; };
+  const up = q([0, 1, 0], [1, 0, 0]);   // runs up, faces +x
+  add('Base plate', 'bar', { across: 10, holes: 16, mat: 'alu' }, [-3, 0.75 - t, 4], q([1, 0, 0], [0, 1, 0]));
+  add('Brain', 'brain', {}, [-2, 0.75, 1.5]);
+  const tower = add('Tower', 'bar', { across: 1, holes: 18, mat: 'alu' }, [0, 1, 0], up);
+  add('Stage 0 rail', 'rail', { holes: 16 }, [t, 2, 0], up);
+  add('Stage 1 truck', 'truck', { holes: 4 }, [t, 3, 0], up);
+  const s1 = add('Stage 1', 'bar', { across: 5, holes: 14, mat: 'alu' }, [0.6, 3, 0], up);
+  add('Stage 1 rail', 'rail', { holes: 12 }, [0.6 + t, 3.5, 0], up);
+  add('Stage 2 truck', 'truck', { holes: 4 }, [0.6 + t, 4, 0], up);
+  const s2 = add('Stage 2', 'bar', { across: 5, holes: 12, mat: 'alu' }, [1.2, 4, 0], up);
+  const px = 1.45, wz = q([0, 0, 1], [0, 1, 0]), wzn = q([0, 0, -1], [0, 1, 0]);
+  const spool = add('Winch pulley', 'pulley', { type: 'pulley' }, [px, 1.5, 2.8], wz);
+  add('Winch shaft', 'shaft', { size: 0.125, len: 2 }, [px, 1.5, 4.1], wzn);
+  add('Lift motor', 'motor', { watt: 11, cart: 200, role: 'lift' }, [px, 1.5, 4.0], wzn);
+  add('Motor mount', 'bar', { across: 3, holes: 17, mat: 'alu' }, [1.9, 1, 4.0], q([0, 1, 0], [0, 0, 1]));
+  const rope = (name, anchors) => add(name, 'string', { type: 'rope', count: 1, anchors: anchors.map(([p, l]) => ({ partId: p.id, local: l })) }, [0, 0, 0]);
+  rope('Lift rope', [[spool, [0, 0, 0]], [tower, [8.5, 0, t]], [s1, [0, 0, t]]]);
+  rope('Cascade rope', [[tower, [2, 0, t]], [s1, [6.5, 0, t]], [s2, [0, 0, t]]]);
+  return { name: 'Cascade lift', parts: P, loads: [] };
+}

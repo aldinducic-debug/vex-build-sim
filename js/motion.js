@@ -4,11 +4,11 @@
 // moves every body that follows, step by step, until something hits, the linkage locks, or a string goes tight.
 import * as THREE from 'three';
 import { OBB } from 'three/addons/math/OBB.js';
-import { KINDS, holePlates, holeOk, partMass, STRINGS, gearPitchRadius, RACK_PITCH_Z, cylEnd } from './parts.js';
+import { KINDS, holePlates, holeOk, partMass, STRINGS, gearPitchRadius, RACK_PITCH_Z, cylEnd, PULLEY, sprocketR } from './parts.js';
 
 const V = THREE.Vector3, Q = THREE.Quaternion, G0 = 9.81, IN = 0.0254;
 const HW = new Set(['screw', 'nut', 'spacer', 'collar', 'string']);
-const SPIN = new Set(['gear', 'wheel', 'sprocket']);                       // lock onto a square shaft
+const SPIN = new Set(['gear', 'wheel', 'sprocket', 'pulley']);                       // lock onto a square shaft
 const STALL = { 100: 2.1, 200: 1.05, 600: 0.35 };              // N·m at the motor output
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const axisX = m => new V(1, 0, 0).transformDirection(m).normalize();
@@ -179,7 +179,19 @@ export function build(items, A, extra = {}) {
     const st = +cy.p.params.stroke;
     pistons.push({ type: 'piston', motor: cy, cyl: cy, A: bodyOf(a), B: bodyOf(b), pa, pb, L0: pa.distanceTo(pb), lo: cy.p.params.state === 'in' ? 0 : -st, hi: cy.p.params.state === 'in' ? st : 0, axis: pb.clone().sub(pa).normalize() });
   }
-  return { bodies, ground, hinges: J, gears, drivers: D, pistons, sliders: S, racks: R, rider, bodyOf, why, solids, partBody: new Map(solids.map(s => [s.p.id, bodyOf(s)])) };
+  // ropes that pull: a rope with an end on a pulley (a winch or string spool), or one tied to a slide stage (cascade rigging).
+  // They stay taut, so their length is fixed: a spool winding in r·φ shortens the free length by the same amount.
+  const stageBodies = new Set(S.map(x => x.B)), byId = new Map(items.map(i => [i.p.id, i]));
+  const spoolR = p => p.kind === 'pulley' ? (PULLEY[p.params.type] || PULLEY.pulley).r : p.kind === 'sprocket' ? sprocketR(+p.params.teeth) : p.kind === 'gear' ? gearPitchRadius(p.params.teeth) : null;
+  const ropes = [];
+  for (const r of extra.ropes || []) {
+    const pts = r.anchors.map(a => { const it = byId.get(a.partId); if (!it) return null; const b = k.has(a.partId) ? bodyOf(it) : rider.get(a.partId); return b == null ? null : { b, w: new V(...a.local).applyMatrix4(it.m), it }; }).filter(Boolean);
+    if (pts.length < 2) continue;
+    const end = [pts[0], pts[pts.length - 1]].find(e => spoolR(e.it.p) != null && e.b !== ground);
+    if (!end && !pts.some(e => stageBodies.has(e.b))) continue;
+    ropes.push({ id: r.id, pts, spool: end ? { b: end.b, r: spoolR(end.it.p), axis: axisX(end.it.m), name: end.it.p.name } : null });
+  }
+  return { bodies, ground, hinges: J, gears, drivers: D, pistons, sliders: S, racks: R, ropes, rider, bodyOf, why, solids, partBody: new Map(solids.map(s => [s.p.id, bodyOf(s)])) };
 }
 
 // The chain of connections that ties two parts' bodies together (to explain why something is stuck).
@@ -216,6 +228,7 @@ export function sweep(mech, driver, opts = {}) {
   const adj = new Map(); const link = (x, y) => { if (!adj.has(x)) adj.set(x, new Set()); adj.get(x).add(y); };
   for (const h of hinges) { link(h.A, h.B); link(h.B, h.A); }
   for (const g of [...gears, ...sliders, ...racks]) { link(g.A, g.B); link(g.B, g.A); }
+  for (const r of mech.ropes || []) for (const a of r.pts) for (const b of r.pts) if (a.b !== b.b) link(a.b, b.b);
   if (piston) { link(driver.A, driver.B); link(driver.B, driver.A); }
   const moving = new Set(), q = piston ? [driver.A, driver.B] : [driver.B];
   if (piston ? driver.A === ground && driver.B === ground : driver.B === ground) return { ok: false, reason: 'locked', frames: [] };
@@ -230,6 +243,9 @@ export function sweep(mech, driver, opts = {}) {
   const du = perp(driver.axis);
   const usedS = sliders.filter(x => moving.has(x.A) || moving.has(x.B));
   const RK = racks.filter(x => moving.has(x.A) || moving.has(x.B)).map(x => ({ ...x, cA: carrier(x.A), uA: perp(x.ax), ph: 0, raw: 0 }));
+  const RP = (mech.ropes || []).filter(r => r.pts.some(e => moving.has(e.b))).map(r => ({ ...r, L0: r.pts.reduce((L, e, i) => i ? L + e.w.distanceTo(r.pts[i - 1].w) : 0, 0), sp: r.spool && { ...r.spool, c: carrier(r.spool.b), u: perp(r.spool.axis), ph: 0, raw: 0 } }));
+  const ropePh = (s, commit) => { const r = relAngle(P(s.c).q, P(s.b).q, s.axis, s.u), ph = s.ph + wrap(r - s.raw); if (commit) { s.ph = ph; s.raw = r; } return ph; };
+  const ropeL = r => { let L = 0; for (let i = 1; i < r.pts.length; i++) L += xf(r.pts[i].b, r.pts[i].w).distanceTo(xf(r.pts[i - 1].b, r.pts[i - 1].w)); return L; };
   const unxf = (b, p) => p.clone().sub(P(b).t).applyQuaternion(P(b).q.clone().invert());
   const rackPh = (x, commit) => { const r = relAngle(P(x.cA).q, P(x.A).q, x.ax, x.uA), ph = x.ph + wrap(r - x.raw); if (commit) { x.ph = ph; x.raw = r; } return ph; };
   const slid = x => xf(x.B, x.p).sub(xf(x.A, x.p)).dot(x.axis.clone().applyQuaternion(P(x.A).q));
@@ -253,6 +269,7 @@ export function sweep(mech, driver, opts = {}) {
       const rel = P(x.A).q.clone().invert().multiply(P(x.B).q), sg = rel.w < 0 ? -2 * W : 2 * W; r.push(rel.x * sg, rel.y * sg, rel.z * sg);
     }
     for (const x of RK) r.push((unxf(x.cA, xf(x.B, x.pr)).sub(x.pr).dot(x.u) - x.k * rackPh(x, false)));
+    for (const x of RP) r.push(ropeL(x) - x.L0 + (x.sp ? x.sp.r * ropePh(x.sp, false) : 0));
     if (piston) r.push(xf(driver.B, driver.pb).distanceTo(xf(driver.A, driver.pa)) - driver.L0 - target);
     else r.push(wrap(relAngle(P(driver.A).q, P(driver.B).q, driver.axis, du) - target) * W);
     return r;
@@ -302,17 +319,17 @@ export function sweep(mech, driver, opts = {}) {
     }
     return null;
   };
-  const ropes = (opts.strings || []).filter(s => s.p.params.type === 'rope');
+  const pulling = new Set(RP.map(r => r.id)), ropes = (opts.strings || []).filter(s => s.p.params.type === 'rope' && !pulling.has(s.p.id));
   const ropeLen = (s, pp) => pathLen(s, pp);
   const rope0 = ropes.map(s => ropeLen(s, P));
   const watch = [...movingParts.map(s => new V().setFromMatrixPosition(s.m))];
   const run = dir => {
-    const out = []; restore(start); target = 0; G.forEach(g => { g.phA = g.phB = g.rawA = g.rawB = 0; }); RK.forEach(x => { x.ph = x.raw = 0; });
+    const out = []; restore(start); target = 0; G.forEach(g => { g.phA = g.phB = g.rawA = g.rawB = 0; }); RK.forEach(x => { x.ph = x.raw = 0; }); RP.forEach(x => { if (x.sp) x.sp.ph = x.sp.raw = 0; });
     const MIN = piston ? 0.004 : 0.1 * Math.PI / 180, MAX = piston ? 0.4 : 25 * Math.PI / 180, HMIN = piston ? 0.01 : 0.25 * Math.PI / 180;
     let dθ = (piston ? 0.05 : 2 * Math.PI / 180) * dir, stop = null, total = 0;
     while (Math.abs(total) < (opts.maxTurns || 10) * 2 * Math.PI && out.length < 600) {
-      const snap = snapshot(), gs = G.map(g => [g.phA, g.phB, g.rawA, g.rawB]), rs = RK.map(x => [x.ph, x.raw]);
-      const back = () => { restore(snap); G.forEach((g, i) => [g.phA, g.phB, g.rawA, g.rawB] = gs[i]); RK.forEach((x, i) => [x.ph, x.raw] = rs[i]); target = piston ? target - step : wrap(target - step); };
+      const snap = snapshot(), gs = G.map(g => [g.phA, g.phB, g.rawA, g.rawB]), rs = RK.map(x => [x.ph, x.raw]), ps = RP.map(x => x.sp && [x.sp.ph, x.sp.raw]);
+      const back = () => { restore(snap); G.forEach((g, i) => [g.phA, g.phB, g.rawA, g.rawB] = gs[i]); RK.forEach((x, i) => [x.ph, x.raw] = rs[i]); RP.forEach((x, i) => { if (x.sp) [x.sp.ph, x.sp.raw] = ps[i]; }); target = piston ? target - step : wrap(target - step); };
       const prevPts = watch.map((w, i) => xf(mech.partBody.get(movingParts[i].p.id), w));
       let step = dθ;
       if (piston) { const nt = Math.max(driver.lo, Math.min(driver.hi, target + dθ)); if (Math.abs(nt - target) < 1e-6) { stop = { what: 'stroke', ext: dir > 0 }; break; } step = nt - target; }
@@ -322,7 +339,7 @@ export function sweep(mech, driver, opts = {}) {
         if (Math.abs(dθ) > MIN) { dθ /= 2; continue; }
         stop = { what: 'lock' }; break;
       }
-      G.forEach(g => gearPh(g, true)); RK.forEach(x => rackPh(x, true));
+      G.forEach(g => gearPh(g, true)); RK.forEach(x => rackPh(x, true)); RP.forEach(x => x.sp && ropePh(x.sp, true));
       const hit = hitCheck(), end = usedS.find(x => { const d = slid(x); return d < x.lo - 1e-3 || d > x.hi + 1e-3; }) || RK.find(x => { const d = unxf(x.cA, xf(x.B, x.pr)).sub(x.pr).dot(x.u); return d < x.lo - 1e-3 || d > x.hi + 1e-3; });
       const tight = ropes.findIndex((s, i) => ropeLen(s, P) > rope0[i] + 0.05);
       if (hit || end || tight >= 0) { back(); if (Math.abs(dθ) > HMIN) { dθ /= 2; continue; } stop = hit || (end ? { what: 'end', id: (end.rk || end.b).p.id } : { what: 'rope', id: ropes[tight].p.id }); break; }
@@ -342,7 +359,7 @@ export function sweep(mech, driver, opts = {}) {
   const up = run(1), down = run(-1);
   restore(start);
   const frames = [...down.out.reverse(), { θ: 0, poses: start }, ...up.out];
-  return { ok: true, frames, moving, stops: { plus: up.stop, minus: down.stop }, used, G, usedS, RK, piston };
+  return { ok: true, frames, moving, stops: { plus: up.stop, minus: down.stop }, used, G, usedS, RK, RP, piston };
 }
 // Where does the line o + d·t (t0..t1) run inside an oriented box? Slab test in the box's frame.
 function segIn(ob, o, d, t0, t1) {
@@ -413,8 +430,10 @@ function classify(mech, res, tilt) {
   const base = classifyLinks(mech, res, tilt);
   if (res.usedS?.length) {
     const stages = new Set(res.usedS.map(x => x.B)).size, rk = res.RK?.length;
-    return stages > 1 ? { name: 'Cascade / multi-stage slide', text: `${stages} stages ride on slide rails, so the top rises in a straight line${rk ? ', driven by a rack and pinion' : ''}.` }
-      : { name: 'Linear slide', text: `The stage rides on a slide rail and moves in a straight line${rk ? ', driven by a rack and pinion' : res.piston ? ', pushed by a pneumatic cylinder' : ''}.` };
+    const how = rk ? ', driven by a rack and pinion' : res.RP?.some(r => r.sp) ? `, pulled up by a string wound on ${res.RP.find(r => r.sp).sp.name}` : '';
+    const casc = res.RP?.filter(r => !r.sp).length;
+    return stages > 1 ? { name: casc ? 'Cascade lift' : 'Multi-stage slide', text: `${stages} stages ride on slide rails${casc ? ', strung so each stage pulls up the next' : ''}, so the top rises in a straight line${how}.` }
+      : { name: 'Linear slide', text: `The stage rides on a slide rail and moves in a straight line${how || (res.piston ? ', pushed by a pneumatic cylinder' : '')}.` };
   }
   if (res.piston) return base.name === 'Single-pivot arm' ? { name: 'Pneumatic pivot', text: 'A cylinder swings a part about its pivot: how claws, wings, scrapers and goal clamps work.' }
     : { ...base, name: 'Pneumatic ' + base.name.toLowerCase(), text: base.text + ' A cylinder drives it.' };

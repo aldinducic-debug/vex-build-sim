@@ -17,6 +17,7 @@ A 3D workspace in the browser for designing VEX robots, checking them with engin
 - Every part is parametric: change a channel's length in holes, profile or material, a wheel's size, or a motor's cartridge in Properties.
 - Move and rotate gizmos that snap to the 0.5" hole grid and to 15°/45°/90°, in world or local space.
 - **Joint tool**: click a face on one part and then a face on another. The first part flips flush onto the second and its holes line up with the hole grid.
+- **Snap to fit**: drop or move a part into another and it moves out the shortest way to sit flush on it, holes lined up, turning it over if that is the only way the two can bolt. Then Auto-bolt screws the overlap. Shift+B on a selection snaps it and bolts it. Turn it off with the Snap to fit box under the viewport.
 - **Auto-bolt on drop**: lay one part over another and the screws go in by themselves. Two or more shared holes lock the parts together; a single shared hole becomes a pivot (shoulder screw) they turn on. Drag a part away and its screws come out. Turn it off with the Auto-bolt box under the viewport.
 - **String tool** (S): click holes or faces to run rope or rubber bands (#32, #64, #117B) between points. Properties shows the length, and for bands the stretch and pull.
 - Measure tool, mirror across the centre line, duplicate, arrays, hide/show, outliner, undo/redo, orthographic and wireframe views.
@@ -26,10 +27,11 @@ A 3D workspace in the browser for designing VEX robots, checking them with engin
 - **Parts that turn**: a part on a shaft spins on it by default, unless it is a gear, sprocket or wheel or sits on a motor shaft. Properties → *On a shaft* overrides that (spins freely / turns with the shaft). The **Pivot** tool (V) bolts one hole with a shoulder screw so the parts hinge there.
 - **Parts that slide**: put a slide truck on a slide rail and it slides along it, stopping at the ends. A gear meshed with a rack gear drives it (rack and pinion).
 - **Pneumatics**: a cylinder pushes between the part at its barrel end and the part at its rod end. Pick it as the drive to stroke it in and out (about 50 N at 100 psi).
+- **Cascade lifts**: put a pulley or winch drum (Shift+W) on a motor shaft and run a rope from it to a slide stage: winding the rope pulls the stage up. A rope from the frame, over the top of stage 1, to the bottom of stage 2 makes stage 2 rise twice as fast. Each stage stops at the end of its rail.
 - **Chain**: run the String tool round two or more sprockets and it becomes a chain that turns them the same way, in tooth ratio.
 - Pick a motor and the app finds what moves with it: it groups bolted parts into rigid bodies, joins them with pivots (shafts and shoulder screws), gear meshes, chains, slides, racks and cylinders, and turns the motor until something hits, a link locks, or a rope goes tight. Play animates it and draws the path of the tip.
 - It names the mechanism (single-pivot arm, four-bar, parallel four-bar, DR4B, six-bar), and gives the lift height, motor turns end to end, time at the motor's speed, what stops it each way, and holding torque over the travel, with and without rubber bands.
-- Examples on the home screen: starter robot, four-bar lift, slide lift (rack and pinion) and pneumatic claw.
+- Examples on the home screen: starter robot, four-bar lift, slide lift (rack and pinion), cascade lift (two stages, winch and rope) and pneumatic claw.
 
 **Analyze**
 - **Balance**: total mass, centre of gravity (yellow ball), tip-over angle in each direction, 18" size box, and motor wattage against the 88 W limit.
@@ -73,7 +75,7 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 | Add a part | Click it in the library (or Space and type), then click where it goes |
 | While placing | R turn, T stand up, [ ] shorter/longer (Shift: 5 holes), Shift-click keep placing, Esc stop |
 | Quick parts | C channel, A angle, D standoff, N spacer, K collar, T shaft, O omni wheel, Y gear, U motor |
-| Quick parts (Shift) | Shift+S slide rail, Shift+T slide truck, Shift+G rack, Shift+P cylinder, Shift+F flat bar, Shift+C 5-wide channel |
+| Quick parts (Shift) | Shift+S slide rail, Shift+T slide truck, Shift+G rack, Shift+P cylinder, Shift+F flat bar, Shift+C 5-wide channel, Shift+W pulley |
 | Bolt one hole / pivot bolt | B / V, then click a hole (screw length picked from the stack) |
 | Insert a part design | I |
 | All shortcuts | ? |
@@ -98,7 +100,7 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 - The motor model uses the published V5 stall torque (2.1 N·m on the 100 rpm cartridge) with a straight-line torque curve.
 - Size and motor limits change each season: check the game manual.
 - Game rules, field layout and scoring come from the Override Game Manual v0.1 (April 27, 2026). Newer manual versions may change rules. Field object positions are read from the manual's drawings and are approximate. The manual gives no game object weights: the robot check assumes 45 g per Pin and 70 g per Cup until you change it.
-- Motion uses rigid parts and ideal pivots, slides and chains. A part on a shaft is assumed to spin on it unless it is a gear, sprocket or wheel, or the shaft is a motor's output (change it in Properties). Strings are not driven, so a cascade lift strung with rope is not animated; use a rack or chain to drive slides. Rubber band pull is an estimate (a straight spring); weigh your own bands for exact numbers.
+- Motion uses rigid parts and ideal pivots, slides and chains. A part on a shaft is assumed to spin on it unless it is a gear, sprocket or wheel, or the shaft is a motor's output (change it in Properties). A rope from a pulley or tied to a slide stage is treated as always tight (gravity keeps it taut); other ropes only act as stops. Rubber band pull is an estimate (a straight spring); weigh your own bands for exact numbers.
 - The auton simulator drives along straight lines and turns on the spot with trapezoid speed profiles. Real robots drift, so tune the exported code on a field.
 
 ## Files
@@ -108,7 +110,7 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 - `js/projects.js`: projects and designs in browser storage
 - `js/parts.js`: part library, geometry, section properties, masses
 - `js/analysis.js`: balance, frame solver, drive/arm friction, parts list and cut list
-- `js/templates.js`: the starter robot, four-bar lift, slide lift and pneumatic claw examples
+- `js/templates.js`: the starter robot, four-bar lift, slide lift, cascade lift and pneumatic claw examples
 - `js/motion.js`: rigid bodies, pivots, gears, motion sweep, collisions and mechanism type
 - `js/game.js`: Override field, game objects, start positions and scoring
 - `js/robotcheck.js`: guesses, assumption cards, rule checks, driving numbers and stress load cases
