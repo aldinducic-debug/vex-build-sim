@@ -1,0 +1,4133 @@
+{
+ "Shafts, Bearings, Hardware/Spacers/Washer (Steel)": {
+  "tris": 332,
+  "simplify": 1,
+  "bb": [
+   [
+    0,
+    -0.188,
+    -0.187
+   ],
+   [
+    0.03,
+    0.187,
+    0.187
+   ]
+  ],
+  "kb": 4
+ },
+ "Shafts, Bearings, Hardware/Spacers/Washer (Teflon)": {
+  "tris": 328,
+  "simplify": 1,
+  "bb": [
+   [
+    0,
+    -0.188,
+    -0.187
+   ],
+   [
+    0.04,
+    0.187,
+    0.187
+   ]
+  ],
+  "kb": 4
+ },
+ "Shafts, Bearings, Hardware/Spacers/Spacer (Nylon), .500 OD": {
+  "tris": 308,
+  "simplify": 1,
+  "bb": [
+   [
+    0,
+    -0.25,
+    -0.25
+   ],
+   [
+    0.128,
+    0.249,
+    0.25
+   ]
+  ],
+  "kb": 4
+ },
+ "Shafts, Bearings, Hardware/Spacers/Spacer (Nylon), .313 OD": {
+  "tris": 328,
+  "simplify": 1,
+  "bb": [
+   [
+    0,
+    -0.157,
+    -0.156
+   ],
+   [
+    0.128,
+    0.156,
+    0.156
+   ]
+  ],
+  "kb": 4
+ },
+ "Shafts, Bearings, Hardware/Spacers/Spacer (Nylon), .375 OD": {
+  "tris": 320,
+  "simplify": 1,
+  "bb": [
+   [
+    0,
+    -0.188,
+    -0.187
+   ],
+   [
+    0.128,
+    0.187,
+    0.187
+   ]
+  ],
+  "kb": 4
+ },
+ "Shafts, Bearings, Hardware/Spacers/Spacer (Plastic)": {
+  "tris": 1120,
+  "simplify": 1,
+  "bb": [
+   [
+    0,
+    -0.16,
+    -0.16
+   ],
+   [
+    0.189,
+    0.16,
+    0.16
+   ]
+  ],
+  "kb": 7
+ },
+ "Motion/Pneumatics/Plug for Reservoir": {
+  "tris": 294,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.63,
+    -0.117,
+    -0.118
+   ],
+   [
+    0.63,
+    0.117,
+    0.118
+   ]
+  ],
+  "kb": 3
+ },
+ "Screws, Nuts, Standoffs/Rubber Link": {
+  "tris": 436,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.205,
+    -0.615,
+    -0.205
+   ],
+   [
+    0.205,
+    0.615,
+    0.205
+   ]
+  ],
+  "kb": 4
+ },
+ "Screws, Nuts, Standoffs/Screw Nylon": {
+  "tris": 560,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.171,
+    -0.104,
+    -0.172
+   ],
+   [
+    0.172,
+    0.25,
+    0.172
+   ]
+  ],
+  "kb": 5
+ },
+ "Screws, Nuts, Standoffs/Screw Coupler 1.000": {
+  "tris": 212,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.082,
+    0,
+    -0.083
+   ],
+   [
+    0.082,
+    1,
+    0.083
+   ]
+  ],
+  "kb": 3
+ },
+ "Screws, Nuts, Standoffs/Screw Alu": {
+  "tris": 1774,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.154,
+    -0.118,
+    -0.154
+   ],
+   [
+    0.154,
+    0.25,
+    0.154
+   ]
+  ],
+  "kb": 11
+ },
+ "Screws, Nuts, Standoffs/Screw Coupler 0.500": {
+  "tris": 248,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.083,
+    0,
+    -0.082
+   ],
+   [
+    0.082,
+    0.5,
+    0.083
+   ]
+  ],
+  "kb": 3
+ },
+ "Shafts, Bearings, Hardware/LS Shaft": {
+  "tris": 150,
+  "simplify": 1,
+  "bb": [
+   [
+    0,
+    -0.063,
+    -0.063
+   ],
+   [
+    2.5,
+    0.063,
+    0.063
+   ]
+  ],
+  "kb": 3
+ },
+ "Electronics/Wires - Cables/3-Wire 6 Extension Cable-Female": {
+  "tris": 338,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.276,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 12 Extension Cable-Female": {
+  "tris": 338,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.276,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 24 Extension Cable-Female": {
+  "tris": 338,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.276,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 36 Extension Cable-Female": {
+  "tris": 338,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.276,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 6 Y Cable-Female": {
+  "tris": 338,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.276,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 7 Extension Cable-Female": {
+  "tris": 338,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.276,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Motion/Pneumatics/Fitting for Valves": {
+  "tris": 1888,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.157,
+    -0.642,
+    -0.157
+   ],
+   [
+    0.157,
+    0,
+    0.157
+   ]
+  ],
+  "kb": 11
+ },
+ "Electronics/Wires - Cables/3-Wire 6 Extension Cable Tip-Female": {
+  "tris": 354,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.276,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 12 Extension Cable Tip-Female": {
+  "tris": 354,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.276,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 24 Extension Cable Tip-Female": {
+  "tris": 354,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.276,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 36 Extension Cable Tip-Female": {
+  "tris": 354,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.276,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 7 Extension Cable Tip-Female": {
+  "tris": 354,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.276,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 6 Y Cable Tip-Female": {
+  "tris": 354,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.276,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Screws, Nuts, Standoffs/Nut Thin Nylock": {
+  "tris": 2020,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.184,
+    0.02,
+    -0.16
+   ],
+   [
+    0.184,
+    0.193,
+    0.16
+   ]
+  ],
+  "kb": 12
+ },
+ "Screws, Nuts, Standoffs/Standoff": {
+  "tris": 970,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.144,
+    0,
+    -0.125
+   ],
+   [
+    0.144,
+    0.5,
+    0.125
+   ]
+  ],
+  "kb": 7
+ },
+ "Motion/Lock Bars/Lock Bar Metal": {
+  "tris": 304,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.2,
+    -0.046,
+    -0.247
+   ],
+   [
+    1.2,
+    0,
+    0.247
+   ]
+  ],
+  "kb": 4
+ },
+ "Structure/Gussets/45 Degree Gusset": {
+  "tris": 596,
+  "simplify": 1,
+  "bb": [
+   [
+    -1.707,
+    -0.854,
+    0
+   ],
+   [
+    0.293,
+    0.293,
+    0.046
+   ]
+  ],
+  "kb": 5
+ },
+ "Screws, Nuts, Standoffs/Nut Nylock": {
+  "tris": 2112,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.184,
+    0,
+    -0.16
+   ],
+   [
+    0.184,
+    0.193,
+    0.16
+   ]
+  ],
+  "kb": 12
+ },
+ "Motion/Pneumatics/Cylinder Mount": {
+  "tris": 480,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.375,
+    -0.3
+   ],
+   [
+    0.25,
+    0.375,
+    0.3
+   ]
+  ],
+  "kb": 5
+ },
+ "Shafts, Bearings, Hardware/HS Shaft": {
+  "tris": 276,
+  "simplify": 1,
+  "bb": [
+   [
+    0,
+    -0.125,
+    -0.125
+   ],
+   [
+    2.5,
+    0.125,
+    0.125
+   ]
+  ],
+  "kb": 3
+ },
+ "Motion/Pneumatics/Fitting for Cylinders": {
+  "tris": 2058,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.157,
+    -0.736,
+    -0.157
+   ],
+   [
+    0.157,
+    0,
+    0.157
+   ]
+  ],
+  "kb": 12
+ },
+ "Screws, Nuts, Standoffs/Screw Hex": {
+  "tris": 1020,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.156,
+    -0.087,
+    -0.156
+   ],
+   [
+    0.156,
+    0.25,
+    0.156
+   ]
+  ],
+  "kb": 8
+ },
+ "Screws, Nuts, Standoffs/Nut Hex Nylon": {
+  "tris": 1178,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.194,
+    -0.061,
+    -0.168
+   ],
+   [
+    0.194,
+    0.061,
+    0.168
+   ]
+  ],
+  "kb": 8
+ },
+ "Screws, Nuts, Standoffs/Nut Hex Steel": {
+  "tris": 1178,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.194,
+    -0.061,
+    -0.168
+   ],
+   [
+    0.194,
+    0.061,
+    0.168
+   ]
+  ],
+  "kb": 8
+ },
+ "Screws, Nuts, Standoffs/Nut Hex Alu": {
+  "tris": 1178,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.194,
+    -0.061,
+    -0.168
+   ],
+   [
+    0.194,
+    0.061,
+    0.168
+   ]
+  ],
+  "kb": 8
+ },
+ "Electronics/Wires - Cables/Receiver Cable": {
+  "tris": 188,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.15,
+    -0.634,
+    -0.13
+   ],
+   [
+    0.15,
+    0.276,
+    0.283
+   ]
+  ],
+  "kb": 3
+ },
+ "Electronics/Wires - Cables/3-Wire Sensor Cable": {
+  "tris": 368,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.484,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 6 Extension Cable-Male": {
+  "tris": 368,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.484,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 12 Extension Cable-Male": {
+  "tris": 368,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.484,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 24 Extension Cable-Male": {
+  "tris": 368,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.484,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 36 Extension Cable-Male": {
+  "tris": 368,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.484,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 6 Y Cable-Male": {
+  "tris": 368,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.484,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire Motor Cable-Male": {
+  "tris": 368,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.484,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 7 Extension Cable-Male": {
+  "tris": 368,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.484,
+    -0.152,
+    -0.05
+   ],
+   [
+    2.245,
+    0.191,
+    0.05
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire Sensor Cable Tip": {
+  "tris": 384,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.512,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 6 Extension Cable Tip-Male": {
+  "tris": 384,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.512,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 12 Extension Cable Tip-Male": {
+  "tris": 384,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.512,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 24 Extension Cable Tip-Male": {
+  "tris": 384,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.512,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 36 Extension Cable Tip-Male": {
+  "tris": 384,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.512,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire Motor Cable Tip-Male": {
+  "tris": 384,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.512,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 7 Extension Cable Tip-Male": {
+  "tris": 384,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.512,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Electronics/Wires - Cables/3-Wire 6 Y Cable Tip-Male": {
+  "tris": 384,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.512,
+    -0.154,
+    -0.049
+   ],
+   [
+    0.669,
+    0.193,
+    0.049
+   ]
+  ],
+  "kb": 4
+ },
+ "Screws, Nuts, Standoffs/Screw Shoulder": {
+  "tris": 1482,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.147,
+    -0.05,
+    -0.147
+   ],
+   [
+    0.147,
+    0.372,
+    0.147
+   ]
+  ],
+  "kb": 9
+ },
+ "Shafts, Bearings, Hardware/Inserts/HS Round Insert": {
+  "tris": 808,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.15,
+    -0.197,
+    -0.197
+   ],
+   [
+    0.05,
+    0.197,
+    0.198
+   ]
+  ],
+  "kb": 6
+ },
+ "Structure/Gussets/Angle Gusset": {
+  "tris": 372,
+  "simplify": 1,
+  "bb": [
+   [
+    0,
+    0,
+    -0.7
+   ],
+   [
+    0.5,
+    1.75,
+    0.7
+   ]
+  ],
+  "kb": 4
+ },
+ "Motion/Pneumatics/Fitting for Reservoir": {
+  "tris": 2260,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.253,
+    -0.866,
+    -0.219
+   ],
+   [
+    0.253,
+    0,
+    0.219
+   ]
+  ],
+  "kb": 13
+ },
+ "Shafts, Bearings, Hardware/Inserts/HS Square Insert": {
+  "tris": 844,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.15,
+    -0.197,
+    -0.197
+   ],
+   [
+    0.05,
+    0.197,
+    0.198
+   ]
+  ],
+  "kb": 7
+ },
+ "Motion/Pneumatics/Reservoir": {
+  "tris": 1602,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.782,
+    -0.782,
+    -3.938
+   ],
+   [
+    0.783,
+    0.782,
+    3.938
+   ]
+  ],
+  "kb": 11
+ },
+ "Motion/Pneumatics/T Fitting": {
+  "tris": 4108,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.709,
+    -0.709,
+    -0.209
+   ],
+   [
+    0.709,
+    0.333,
+    0.209
+   ]
+  ],
+  "kb": 22
+ },
+ "Structure/Gussets/90-Degree Gusset Angle": {
+  "tris": 572,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.422,
+    -0.209,
+    0
+   ],
+   [
+    0.422,
+    0.7,
+    0.91
+   ]
+  ],
+  "kb": 5
+ },
+ "Screws, Nuts, Standoffs/Screw Star": {
+  "tris": 1469,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.156,
+    -0.087,
+    -0.156
+   ],
+   [
+    0.156,
+    0.25,
+    0.156
+   ]
+  ],
+  "kb": 10
+ },
+ "Shafts, Bearings, Hardware/Bearings/Bearing Flat Alt": {
+  "tris": 1712,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.2,
+    -0.7,
+    -0.027
+   ],
+   [
+    0.2,
+    0.7,
+    0.499
+   ]
+  ],
+  "kb": 11
+ },
+ "Motion/Pneumatics/Flow Meter": {
+  "tris": 2908,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.681,
+    -0.484,
+    -0.189
+   ],
+   [
+    0.189,
+    0.736,
+    0.189
+   ]
+  ],
+  "kb": 17
+ },
+ "Electronics/V5 Battery Simple": {
+  "tris": 442,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.625,
+    0,
+    0
+   ],
+   [
+    6.317,
+    1.197,
+    1.828
+   ]
+  ],
+  "kb": 5
+ },
+ "Shafts, Bearings, Hardware/Spacers/Spacer HS": {
+  "tris": 3214,
+  "simplify": 1,
+  "bb": [
+   [
+    0,
+    -0.197,
+    -0.197
+   ],
+   [
+    0.063,
+    0.197,
+    0.197
+   ]
+  ],
+  "kb": 18
+ },
+ "Electronics/V5 Radio Simple": {
+  "tris": 754,
+  "simplify": 1,
+  "bb": [
+   [
+    -1.663,
+    -0.413,
+    0
+   ],
+   [
+    1.663,
+    0.476,
+    1
+   ]
+  ],
+  "kb": 7
+ },
+ "Structure/Gussets/Pivot Gusset": {
+  "tris": 880,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.2,
+    -0.2,
+    0
+   ],
+   [
+    1.25,
+    1.25,
+    0.032
+   ]
+  ],
+  "kb": 7
+ },
+ "Motion/Pneumatics/On-Off Switch": {
+  "tris": 3338,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.937,
+    -0.433,
+    -0.354
+   ],
+   [
+    0.937,
+    1.181,
+    0.354
+   ]
+  ],
+  "kb": 20
+ },
+ "Motion/Pneumatics/Cylinder Rod Pivot": {
+  "tris": 792,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.7,
+    -0.287,
+    -0.335
+   ],
+   [
+    0.7,
+    0.287,
+    0.335
+   ]
+  ],
+  "kb": 7
+ },
+ "Motion/Lock Bars/Lock Bar HS-3": {
+  "tris": 536,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.056,
+    -0.25
+   ],
+   [
+    1.25,
+    0,
+    0.25
+   ]
+  ],
+  "kb": 5
+ },
+ "Structure/Gussets/Plus Gusset": {
+  "tris": 736,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.7,
+    -0.7,
+    -0.032
+   ],
+   [
+    0.7,
+    0.7,
+    0
+   ]
+  ],
+  "kb": 6
+ },
+ "Screws, Nuts, Standoffs/Nut Keps": {
+  "tris": 1524,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.196,
+    -0.005,
+    -0.196
+   ],
+   [
+    0.196,
+    0.136,
+    0.196
+   ]
+  ],
+  "kb": 11
+ },
+ "Motion/Advanced/Winch Pawl": {
+  "tris": 1876,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.511,
+    0,
+    -0.295
+   ],
+   [
+    0.15,
+    0.39,
+    0.328
+   ]
+  ],
+  "kb": 12
+ },
+ "Structure/Gussets/90-Degree Gusset Plate": {
+  "tris": 944,
+  "simplify": 1,
+  "bb": [
+   [
+    -2.471,
+    -1.144,
+    -0.062
+   ],
+   [
+    0.25,
+    0.273,
+    0
+   ]
+  ],
+  "kb": 7
+ },
+ "Electronics/V5 Motor Simple": {
+  "tris": 2682,
+  "simplify": 1,
+  "bb": [
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    2.257,
+    2.82,
+    1.3
+   ]
+  ],
+  "kb": 16
+ },
+ "Motion/Pneumatics/Cylinder, Air Push, Spring Return": {
+  "tris": 2832,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.235,
+    -0.295,
+    -3.13
+   ],
+   [
+    0.235,
+    0.295,
+    3.21
+   ]
+  ],
+  "kb": 17
+ },
+ "Shafts, Bearings, Hardware/Collars/LS Rubber Shaft Collar": {
+  "tris": 1280,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.125,
+    -0.216,
+    -0.189
+   ],
+   [
+    0.125,
+    0.216,
+    0.189
+   ]
+  ],
+  "kb": 10
+ },
+ "Motion/Lock Bars/Lock Bar HS-5": {
+  "tris": 960,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.056,
+    -0.25
+   ],
+   [
+    2.25,
+    0,
+    0.25
+   ]
+  ],
+  "kb": 7
+ },
+ "Screws, Nuts, Standoffs/Threaded/Nut 8-32 Hex Nylon": {
+  "tris": 1788,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.172,
+    -0.063,
+    -0.198
+   ],
+   [
+    0.172,
+    0.063,
+    0.198
+   ]
+  ],
+  "kb": 13
+ },
+ "Motion/Pneumatics/Cylinder, Bi-directional": {
+  "tris": 3432,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.236,
+    -0.295,
+    -2.4
+   ],
+   [
+    0.236,
+    0.295,
+    3.062
+   ]
+  ],
+  "kb": 21
+ },
+ "Screws, Nuts, Standoffs/Threaded/Nut 8-32 Hex Alu": {
+  "tris": 1788,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.172,
+    -0.063,
+    -0.198
+   ],
+   [
+    0.172,
+    0.063,
+    0.198
+   ]
+  ],
+  "kb": 13
+ },
+ "Motion/Wheels/Intake Roller": {
+  "tris": 1512,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.268,
+    -0.75,
+    -0.75
+   ],
+   [
+    0.268,
+    0.75,
+    0.75
+   ]
+  ],
+  "kb": 11
+ },
+ "Structure/Gussets/C-Channel Coupler Gusset": {
+  "tris": 1608,
+  "simplify": 1,
+  "bb": [
+   [
+    -1.75,
+    -0.435,
+    -0.25
+   ],
+   [
+    0.25,
+    0.435,
+    0.25
+   ]
+  ],
+  "kb": 10
+ },
+ "Electronics/Wires - Cables/VEX Standard Power Connector": {
+  "tris": 2610,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.246,
+    -0.266,
+    -1.992
+   ],
+   [
+    0.187,
+    0.266,
+    0.39
+   ]
+  ],
+  "kb": 15
+ },
+ "Motion/Lock Bars/Lock Bar HS-7": {
+  "tris": 1352,
+  "simplify": 1,
+  "bb": [
+   [
+    -3.25,
+    0,
+    -0.25
+   ],
+   [
+    0.25,
+    0.056,
+    0.25
+   ]
+  ],
+  "kb": 9
+ },
+ "Shafts, Bearings, Hardware/Inserts/HS Metal Shaft Insert": {
+  "tris": 2346,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.125,
+    -0.125
+   ],
+   [
+    0.25,
+    0.125,
+    0.125
+   ]
+  ],
+  "kb": 15
+ },
+ "Motion/Hinge": {
+  "tris": 1348,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    -0.008
+   ],
+   [
+    1.25,
+    2.25,
+    0.234
+   ]
+  ],
+  "kb": 9
+ },
+ "Motion/Gears/LS 12T Gear": {
+  "tris": 1584,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.188,
+    -0.291,
+    -0.291
+   ],
+   [
+    0.188,
+    0.291,
+    0.291
+   ]
+  ],
+  "kb": 12
+ },
+ "Shafts, Bearings, Hardware/Bearings/Bearing Flat, Pillow": {
+  "tris": 1152,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.027,
+    -0.2,
+    -0.7
+   ],
+   [
+    0.25,
+    0.2,
+    0.7
+   ]
+  ],
+  "kb": 9
+ },
+ "Structure/Brackets/Swerve Bracket": {
+  "tris": 1360,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.796,
+    -2.25,
+    -0.25
+   ],
+   [
+    0.796,
+    0.65,
+    2.25
+   ]
+  ],
+  "kb": 9
+ },
+ "Motion/Chain, Tank Tread/Chain Link Mini": {
+  "tris": 4804,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.122,
+    -0.128,
+    -0.054
+   ],
+   [
+    0.122,
+    0.128,
+    0.054
+   ]
+  ],
+  "kb": 26
+ },
+ "Electronics/V5 Brain Simple": {
+  "tris": 4230,
+  "simplify": 1,
+  "bb": [
+   [
+    -2.715,
+    -0.62,
+    -1.965
+   ],
+   [
+    3.34,
+    0.62,
+    1.965
+   ]
+  ],
+  "kb": 24
+ },
+ "Shafts, Bearings, Hardware/Collars/LS Shaft Collar": {
+  "tris": 1732,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.13,
+    -0.217,
+    -0.217
+   ],
+   [
+    0.13,
+    0.217,
+    0.217
+   ]
+  ],
+  "kb": 13
+ },
+ "Shafts, Bearings, Hardware/Collars/HS Clamping Shaft Collar": {
+  "tris": 5602,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.398,
+    -0.399
+   ],
+   [
+    0.25,
+    0.4,
+    0.4
+   ]
+  ],
+  "kb": 32
+ },
+ "Shafts, Bearings, Hardware/Collars/LS Clamping Shaft Collar": {
+  "tris": 6180,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.311,
+    -0.311
+   ],
+   [
+    0.25,
+    0.312,
+    0.312
+   ]
+  ],
+  "kb": 35
+ },
+ "Structure/Gussets/Angle Coupler Gusset": {
+  "tris": 2996,
+  "simplify": 1,
+  "bb": [
+   [
+    -1.75,
+    -0.704,
+    -0.25
+   ],
+   [
+    0.25,
+    0.25,
+    0.704
+   ]
+  ],
+  "kb": 18
+ },
+ "Motion/Pneumatics/Solenoid, On-Off": {
+  "tris": 3177,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.197,
+    -0.059,
+    -0.413
+   ],
+   [
+    0.705,
+    1.343,
+    0.413
+   ]
+  ],
+  "kb": 20
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw 8-32 x 0.375 ": {
+  "tris": 4042,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.231,
+    -0.155,
+    -0.156
+   ],
+   [
+    0.231,
+    0.155,
+    0.156
+   ]
+  ],
+  "kb": 27
+ },
+ "Motion/Advanced/Ratchet Gear": {
+  "tris": 5136,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.86,
+    -0.25,
+    -0.858
+   ],
+   [
+    0.855,
+    0.07,
+    0.859
+   ]
+  ],
+  "kb": 28
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw 8-32 Shoulder Screw": {
+  "tris": 2798,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.05,
+    -0.147,
+    -0.147
+   ],
+   [
+    0.373,
+    0.147,
+    0.147
+   ]
+  ],
+  "kb": 17
+ },
+ "Screws, Nuts, Standoffs/Screw Thumb": {
+  "tris": 4332,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.213,
+    -0.27,
+    -0.213
+   ],
+   [
+    0.213,
+    0.5,
+    0.213
+   ]
+  ],
+  "kb": 25
+ },
+ "Motion/Sprockets/10T Sprocket": {
+  "tris": 4224,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.207,
+    -0.263,
+    -0.262
+   ],
+   [
+    0.285,
+    0.263,
+    0.262
+   ]
+  ],
+  "kb": 24
+ },
+ "Motion/Gears/HS 36T Gear": {
+  "tris": 5216,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.789,
+    -0.789
+   ],
+   [
+    0.25,
+    0.789,
+    0.789
+   ]
+  ],
+  "kb": 33
+ },
+ "Shafts, Bearings, Hardware/Collars/HS Clamping Shaft Collar, Screw": {
+  "tris": 7513,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.44,
+    -0.431
+   ],
+   [
+    0.25,
+    0.4,
+    0.4
+   ]
+  ],
+  "kb": 43
+ },
+ "Shafts, Bearings, Hardware/Collars/LS Clamping Shaft Collar, Screw": {
+  "tris": 8155,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.381,
+    -0.39
+   ],
+   [
+    0.25,
+    0.312,
+    0.312
+   ]
+  ],
+  "kb": 46
+ },
+ "Motion/Gears/Worm Gear": {
+  "tris": 3858,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.287,
+    -0.287,
+    0
+   ],
+   [
+    0.287,
+    0.287,
+    0.744
+   ]
+  ],
+  "kb": 25
+ },
+ "Motion/Chain, Tank Tread/Chain Link": {
+  "tris": 5614,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.279,
+    -0.311,
+    -0.118
+   ],
+   [
+    0.28,
+    0.311,
+    0.118
+   ]
+  ],
+  "kb": 31
+ },
+ "Motion/Linear Slides/Linear Rail": {
+  "tris": 4792,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.41,
+    -0.25,
+    0
+   ],
+   [
+    0.41,
+    17.25,
+    0.346
+   ]
+  ],
+  "kb": 24
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw Alu 8-32 x 0.625 ": {
+  "tris": 14328,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.154,
+    -0.154,
+    -0.625
+   ],
+   [
+    0.154,
+    0.154,
+    0.119
+   ]
+  ],
+  "kb": 71
+ },
+ "Motion/Sprockets/12T Sprocket": {
+  "tris": 4930,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.285,
+    -0.38,
+    -0.378
+   ],
+   [
+    0.207,
+    0.377,
+    0.38
+   ]
+  ],
+  "kb": 28
+ },
+ "Motion/Chain, Tank Tread/Screw Flap Link": {
+  "tris": 6959,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.748,
+    -0.356,
+    -0.118
+   ],
+   [
+    0.748,
+    0.311,
+    0.251
+   ]
+  ],
+  "kb": 37
+ },
+ "Motion/Pneumatics/Solenoid, Fwd, Reverse": {
+  "tris": 5826,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.669,
+    -0.264,
+    -0.323
+   ],
+   [
+    1.555,
+    1.343,
+    0.323
+   ]
+  ],
+  "kb": 35
+ },
+ "Motion/Chain, Tank Tread/Traction Link": {
+  "tris": 6655,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.748,
+    -0.356,
+    -0.118
+   ],
+   [
+    0.748,
+    0.31,
+    0.331
+   ]
+  ],
+  "kb": 37
+ },
+ "Motion/Chain, Tank Tread/Flap Link Short": {
+  "tris": 6979,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.748,
+    -0.356,
+    -0.118
+   ],
+   [
+    0.748,
+    0.31,
+    0.657
+   ]
+  ],
+  "kb": 40
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw 8-32 x 0.750 ": {
+  "tris": 7854,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.418,
+    -0.156,
+    -0.156
+   ],
+   [
+    0.418,
+    0.156,
+    0.156
+   ]
+  ],
+  "kb": 45
+ },
+ "Motion/Chain, Tank Tread/Flap Link Large": {
+  "tris": 6839,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.748,
+    -0.356,
+    -0.118
+   ],
+   [
+    0.753,
+    0.31,
+    1.445
+   ]
+  ],
+  "kb": 40
+ },
+ "Structure/Brackets/Worm Gearbox Bracket": {
+  "tris": 4320,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.328,
+    -0.606,
+    -0.477
+   ],
+   [
+    1.828,
+    1,
+    0.977
+   ]
+  ],
+  "kb": 27
+ },
+ "Motion/Gears/Worm Wheel 36T": {
+  "tris": 2258,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.542,
+    -0.188,
+    -0.542
+   ],
+   [
+    0.542,
+    0.188,
+    0.542
+   ]
+  ],
+  "kb": 16
+ },
+ "Structure/Brackets/Rack Gearbox Bracket": {
+  "tris": 5436,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.484,
+    -0.25,
+    -0.816
+   ],
+   [
+    0.484,
+    1.75,
+    1.247
+   ]
+  ],
+  "kb": 32
+ },
+ "Motion/Chain, Tank Tread/Flap Link Medium": {
+  "tris": 6863,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.748,
+    -0.356,
+    -0.118
+   ],
+   [
+    0.748,
+    0.31,
+    1.051
+   ]
+  ],
+  "kb": 39
+ },
+ "Motion/Advanced/276-2045-064 Cam Follower Mounting Bracket": {
+  "tris": 5556,
+  "simplify": 1,
+  "bb": [
+   [
+    -1,
+    -0.75,
+    -0.125
+   ],
+   [
+    1,
+    0.75,
+    0.202
+   ]
+  ],
+  "kb": 32
+ },
+ "Structure/Brackets/Bevel Gearbox Bracket": {
+  "tris": 5112,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.535,
+    -0.535,
+    -0.535
+   ],
+   [
+    1.25,
+    1.535,
+    0.75
+   ]
+  ],
+  "kb": 31
+ },
+ "Motion/Gears/LS 12T Gear Steel": {
+  "tris": 1736,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.188,
+    -0.285,
+    -0.285
+   ],
+   [
+    0.188,
+    0.285,
+    0.285
+   ]
+  ],
+  "kb": 12
+ },
+ "Shafts, Bearings, Hardware/Collars/LS Shaft Collar, Set Screw": {
+  "tris": 3504,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.13,
+    -0.23,
+    -0.217
+   ],
+   [
+    0.13,
+    0.217,
+    0.217
+   ]
+  ],
+  "kb": 25
+ },
+ "Structure/Gussets/Angle Corner Gusset": {
+  "tris": 5908,
+  "simplify": 1,
+  "bb": [
+   [
+    -1.812,
+    -0.657,
+    -0.254
+   ],
+   [
+    0.254,
+    0.252,
+    1.812
+   ]
+  ],
+  "kb": 36
+ },
+ "Screws, Nuts, Standoffs/Retainer 1-Post": {
+  "tris": 5667,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.131,
+    -0.26,
+    -0.228
+   ],
+   [
+    0.242,
+    0.59,
+    0.228
+   ]
+  ],
+  "kb": 35
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw 8-32 x 0.875 ": {
+  "tris": 7520,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.438,
+    -0.156,
+    -0.156
+   ],
+   [
+    0.524,
+    0.156,
+    0.156
+   ]
+  ],
+  "kb": 45
+ },
+ "Structure/Brackets/Winch Bracket": {
+  "tris": 2256,
+  "simplify": 1,
+  "bb": [
+   [
+    -1.255,
+    -0.25,
+    -0.25
+   ],
+   [
+    1.255,
+    2.25,
+    1.75
+   ]
+  ],
+  "kb": 16
+ },
+ "Motion/Gears/HS 60T Gear": {
+  "tris": 8448,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -1.29,
+    -1.29
+   ],
+   [
+    0.25,
+    1.29,
+    1.29
+   ]
+  ],
+  "kb": 50
+ },
+ "Motion/Advanced/Universal Joint": {
+  "tris": 9424,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.094,
+    -0.398,
+    -0.29
+   ],
+   [
+    0.314,
+    0.362,
+    0.467
+   ]
+  ],
+  "kb": 55
+ },
+ "Shafts, Bearings, Hardware/Bearings/Bearing Flat HS": {
+  "tris": 9356,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.027,
+    -0.7,
+    -0.271
+   ],
+   [
+    0.375,
+    0.7,
+    0.271
+   ]
+  ],
+  "kb": 54
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw Star 8-32 x 0.750": {
+  "tris": 8389,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.156,
+    -0.75,
+    -0.156
+   ],
+   [
+    0.156,
+    0.087,
+    0.156
+   ]
+  ],
+  "kb": 48
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw Star 8-32 x 0.500": {
+  "tris": 6689,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.156,
+    -0.5,
+    -0.156
+   ],
+   [
+    0.156,
+    0.087,
+    0.156
+   ]
+  ],
+  "kb": 39
+ },
+ "Motion/Gears/HS 12T Gear": {
+  "tris": 12946,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.282,
+    -0.282
+   ],
+   [
+    0.25,
+    0.282,
+    0.282
+   ]
+  ],
+  "kb": 63
+ },
+ "Screws, Nuts, Standoffs/Threaded/Coupler Star Drive 8-32 x 0.500": {
+  "tris": 12470,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.082,
+    -0.5,
+    -0.082
+   ],
+   [
+    0.082,
+    0,
+    0.082
+   ]
+  ],
+  "kb": 62
+ },
+ "Electronics/V5 Brain Power Cable": {
+  "tris": 3492,
+  "simplify": 1,
+  "bb": [
+   [
+    0,
+    -0.035,
+    0
+   ],
+   [
+    1.002,
+    0.445,
+    1.044
+   ]
+  ],
+  "kb": 26
+ },
+ "Motion/Gears/LS 36T Gear": {
+  "tris": 5482,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.188,
+    -0.791,
+    -0.791
+   ],
+   [
+    0.188,
+    0.791,
+    0.791
+   ]
+  ],
+  "kb": 32
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw Star 8-32 x 0.875": {
+  "tris": 8437,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.156,
+    -0.875,
+    -0.156
+   ],
+   [
+    0.156,
+    0.087,
+    0.156
+   ]
+  ],
+  "kb": 50
+ },
+ "Electronics/V5 Battery Clip": {
+  "tris": 6346,
+  "simplify": 1,
+  "bb": [
+   [
+    -1.078,
+    -0.354,
+    -0.244
+   ],
+   [
+    1.078,
+    0.54,
+    0.244
+   ]
+  ],
+  "kb": 41
+ },
+ "Motion/Advanced/276-2045-032 Lead Screw Segment": {
+  "tris": 4162,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.598,
+    -0.289,
+    -0.289
+   ],
+   [
+    0.637,
+    0.289,
+    0.289
+   ]
+  ],
+  "kb": 27
+ },
+ "Motion/Chain, Tank Tread/Tread Link": {
+  "tris": 7205,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.748,
+    -0.356,
+    -0.118
+   ],
+   [
+    0.748,
+    0.31,
+    0.264
+   ]
+  ],
+  "kb": 41
+ },
+ "Shafts, Bearings, Hardware/Bearings/Bearing 1-Post": {
+  "tris": 7119,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.131,
+    -0.66,
+    -0.228
+   ],
+   [
+    0.242,
+    0.59,
+    0.228
+   ]
+  ],
+  "kb": 42
+ },
+ "Motion/Lock Bars/Lock Bar Plastic": {
+  "tris": 11326,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.7,
+    0,
+    -0.187
+   ],
+   [
+    0.7,
+    0.125,
+    0.313
+   ]
+  ],
+  "kb": 53
+ },
+ "Motion/Advanced/276-2045-001 Hand Crank": {
+  "tris": 5610,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.373,
+    -0.15,
+    -0.375
+   ],
+   [
+    1.625,
+    1.15,
+    0.375
+   ]
+  ],
+  "kb": 33
+ },
+ "Screws, Nuts, Standoffs/Retainer 4-Post": {
+  "tris": 7952,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.125,
+    -0.34,
+    -0.34
+   ],
+   [
+    0.248,
+    0.34,
+    0.34
+   ]
+  ],
+  "kb": 50
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw Nylon 8-32 x 1.000": {
+  "tris": 8054,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.172,
+    -0.172,
+    -1
+   ],
+   [
+    0.172,
+    0.171,
+    0.103
+   ]
+  ],
+  "kb": 51
+ },
+ "Motion/Gears/HS Rack Gear": {
+  "tris": 9176,
+  "simplify": 1,
+  "bb": [
+   [
+    -1.24,
+    -0.25,
+    -0.039
+   ],
+   [
+    1.24,
+    0.25,
+    0.533
+   ]
+  ],
+  "kb": 55
+ },
+ "Motion/Advanced/Differential Housing": {
+  "tris": 4722,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.791,
+    -1.546,
+    -0.791
+   ],
+   [
+    0.791,
+    0.295,
+    0.791
+   ]
+  ],
+  "kb": 31
+ },
+ "Motion/Linear Slides/Linear Slide Assembly (Old)": {
+  "tris": 6856,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.423,
+    -0.25,
+    0
+   ],
+   [
+    0.423,
+    11.75,
+    0.494
+   ]
+  ],
+  "kb": 36
+ },
+ "Electronics/Sensors/V5 Inertial Sensor": {
+  "tris": 7493,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.433,
+    -0.618,
+    -0.256
+   ],
+   [
+    0.433,
+    0.933,
+    0.594
+   ]
+  ],
+  "kb": 44
+ },
+ "Motion/Advanced/Winch Drum": {
+  "tris": 12162,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.695,
+    -0.778,
+    -0.695
+   ],
+   [
+    0.695,
+    0.778,
+    0.695
+   ]
+  ],
+  "kb": 58
+ },
+ "Motion/Sprockets/24T Sprocket": {
+  "tris": 7246,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.285,
+    -0.591,
+    -0.591
+   ],
+   [
+    0.207,
+    0.591,
+    0.591
+   ]
+  ],
+  "kb": 41
+ },
+ "Motion/Gears/LS 60T Gear": {
+  "tris": 6662,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.188,
+    -1.291,
+    -1.291
+   ],
+   [
+    0.188,
+    1.291,
+    1.291
+   ]
+  ],
+  "kb": 38
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw 8-32 x 1.250 ": {
+  "tris": 10026,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.668,
+    -0.156,
+    -0.156
+   ],
+   [
+    0.668,
+    0.156,
+    0.156
+   ]
+  ],
+  "kb": 59
+ },
+ "Electronics/Sensors/Line Sensor (Old)": {
+  "tris": 12128,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.38,
+    -1.253,
+    0
+   ],
+   [
+    0.38,
+    0.765,
+    0.835
+   ]
+  ],
+  "kb": 67
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw Star 8-32 x 1.250": {
+  "tris": 16839,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.156,
+    -1.25,
+    -0.156
+   ],
+   [
+    0.156,
+    0.087,
+    0.156
+   ]
+  ],
+  "kb": 53
+ },
+ "Motion/Advanced/Pulley": {
+  "tris": 18050,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.563,
+    -0.188,
+    -0.562
+   ],
+   [
+    0.563,
+    0.188,
+    0.562
+   ]
+  ],
+  "kb": 54
+ },
+ "Motion/Gears/LS 16T Bevel Gear": {
+  "tris": 3962,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.369,
+    -0.369,
+    -0.323
+   ],
+   [
+    0.369,
+    0.369,
+    0.239
+   ]
+  ],
+  "kb": 29
+ },
+ "Motion/Gears/LS 84T Gear": {
+  "tris": 14356,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.125,
+    -1.79,
+    -1.79
+   ],
+   [
+    0.375,
+    1.79,
+    1.79
+   ]
+  ],
+  "kb": 76
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw 8-32 x 1.500 ": {
+  "tris": 17410,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.793,
+    -0.156,
+    -0.156
+   ],
+   [
+    0.793,
+    0.156,
+    0.156
+   ]
+  ],
+  "kb": 54
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw Star 8-32 x 1.500": {
+  "tris": 14301,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.156,
+    -1.5,
+    -0.156
+   ],
+   [
+    0.156,
+    0.087,
+    0.156
+   ]
+  ],
+  "kb": 82
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw Star 8-32 x 1.000": {
+  "tris": 9967,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.155,
+    -1,
+    -0.156
+   ],
+   [
+    0.155,
+    0.087,
+    0.156
+   ]
+  ],
+  "kb": 60
+ },
+ "Motion/Sprockets/HS 6T Sprocket": {
+  "tris": 12056,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.313,
+    -0.423,
+    -0.487
+   ],
+   [
+    0.312,
+    0.423,
+    0.487
+   ]
+  ],
+  "kb": 72
+ },
+ "Motion/Advanced/276-2045-031 Lead Screw Nut": {
+  "tris": 10716,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.367,
+    -0.55,
+    -0.688
+   ],
+   [
+    0.367,
+    0.55,
+    0.688
+   ]
+  ],
+  "kb": 62
+ },
+ "Motion/Gears/LS 24T Bevel Gear": {
+  "tris": 4198,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.529,
+    -0.196,
+    -0.529
+   ],
+   [
+    0.529,
+    0.239,
+    0.529
+   ]
+  ],
+  "kb": 32
+ },
+ "Electronics/Sensors/Potentiometer": {
+  "tris": 13424,
+  "simplify": 1,
+  "bb": [
+   [
+    0.002,
+    -0.161,
+    -1.25
+   ],
+   [
+    1.498,
+    0.167,
+    0.157
+   ]
+  ],
+  "kb": 73
+ },
+ "Structure/Aluminum/1x1 Thick 5x Half-C Alu": {
+  "tris": 9924,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    -0.3
+   ],
+   [
+    0.409,
+    17.25,
+    0.25
+   ]
+  ],
+  "kb": 48
+ },
+ "Structure/Aluminum/1x1 Thin 5x Half-C Alu": {
+  "tris": 9924,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    -0.3
+   ],
+   [
+    0.25,
+    17.25,
+    0.25
+   ]
+  ],
+  "kb": 48
+ },
+ "Structure/Steel/1x1 Thin 5x Half-C Steel": {
+  "tris": 9852,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    -0.296
+   ],
+   [
+    0.25,
+    17.25,
+    0.25
+   ]
+  ],
+  "kb": 49
+ },
+ "Structure/Steel/1x1 Thick 5x Half-C Steel": {
+  "tris": 9852,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    -0.296
+   ],
+   [
+    0.409,
+    17.25,
+    0.25
+   ]
+  ],
+  "kb": 49
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw Star 8-32 x 2.000": {
+  "tris": 18879,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.155,
+    -2,
+    -0.156
+   ],
+   [
+    0.155,
+    0.087,
+    0.156
+   ]
+  ],
+  "kb": 61
+ },
+ "Structure/Aluminum/3x Plate from 5x Alu": {
+  "tris": 13984,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.409,
+    -0.25,
+    0
+   ],
+   [
+    1.409,
+    17.25,
+    0.063
+   ]
+  ],
+  "kb": 68
+ },
+ "Motion/Gears/LS Rack Gear": {
+  "tris": 31737,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -1.242,
+    -0.193,
+    -0.433
+   ],
+   [
+    1.25,
+    0.193,
+    0.134
+   ]
+  ],
+  "kb": 103
+ },
+ "Structure/Aluminum/1x1 Angle Alu": {
+  "tris": 10100,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.296,
+    -0.25,
+    -0.296
+   ],
+   [
+    0.204,
+    17.25,
+    0.204
+   ]
+  ],
+  "kb": 51
+ },
+ "Electronics/Sensors/Light Sensor": {
+  "tris": 24293,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.512,
+    0,
+    -0.758
+   ],
+   [
+    0.512,
+    0.433,
+    1.033
+   ]
+  ],
+  "kb": 74
+ },
+ "Screws, Nuts, Standoffs/Threaded/Screw 8-32 x 2.000 ": {
+  "tris": 18578,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -1.044,
+    -0.155,
+    -0.156
+   ],
+   [
+    1.044,
+    0.155,
+    0.156
+   ]
+  ],
+  "kb": 59
+ },
+ "Motion/Gears/LS 32T Bevel Gear": {
+  "tris": 4270,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.682,
+    -0.682,
+    -0.155
+   ],
+   [
+    0.682,
+    0.682,
+    0.137
+   ]
+  ],
+  "kb": 33
+ },
+ "Motion/Turntables/Turntable Bearing 60T": {
+  "tris": 24140,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -1.184,
+    -0.887,
+    -1.351
+   ],
+   [
+    1.4,
+    0.373,
+    1.232
+   ]
+  ],
+  "kb": 79
+ },
+ "Motion/Linear Slides/Slide Truck Inner": {
+  "tris": 11818,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.343,
+    -0.25,
+    -0.33
+   ],
+   [
+    0.343,
+    1.75,
+    0
+   ]
+  ],
+  "kb": 69
+ },
+ "Electronics/V5 Brain Mounting Flange Short": {
+  "tris": 13236,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.242,
+    -0.09,
+    -0.988
+   ],
+   [
+    0.488,
+    0.28,
+    0.988
+   ]
+  ],
+  "kb": 69
+ },
+ "Motion/Sprockets/40T Sprocket": {
+  "tris": 13854,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.285,
+    -0.965,
+    -0.965
+   ],
+   [
+    0.207,
+    0.965,
+    0.965
+   ]
+  ],
+  "kb": 74
+ },
+ "Structure/Steel/1x1 2x Half-C Steel": {
+  "tris": 12300,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    -0.296
+   ],
+   [
+    0.25,
+    17.25,
+    0.25
+   ]
+  ],
+  "kb": 62
+ },
+ "Motion/Wheels/6 Leg Wheel": {
+  "tris": 20832,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.125,
+    -3,
+    -3
+   ],
+   [
+    0.875,
+    3,
+    3
+   ]
+  ],
+  "kb": 62
+ },
+ "Motion/Advanced/276-2045-061 Drop Off Cam": {
+  "tris": 13630,
+  "simplify": 1,
+  "bb": [
+   [
+    -1.773,
+    -1.345,
+    -0.3
+   ],
+   [
+    0.881,
+    2.247,
+    0.3
+   ]
+  ],
+  "kb": 72
+ },
+ "Electronics/Sensors/Bumper Switch (Old)": {
+  "tris": 28866,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.591,
+    -0.157,
+    -1.043
+   ],
+   [
+    0.591,
+    0.729,
+    1.043
+   ]
+  ],
+  "kb": 85
+ },
+ "Motion/Sprockets/48T Sprocket": {
+  "tris": 14256,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.285,
+    -1.153,
+    -1.153
+   ],
+   [
+    0.207,
+    1.153,
+    1.153
+   ]
+  ],
+  "kb": 76
+ },
+ "Structure/Steel/5x VEX Plate Steel": {
+  "tris": 5120,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    0
+   ],
+   [
+    2.25,
+    12.25,
+    0.046
+   ]
+  ],
+  "kb": 31
+ },
+ "Structure/Aluminum/5x VEX Plate Alu": {
+  "tris": 5120,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    0
+   ],
+   [
+    2.25,
+    12.25,
+    0.063
+   ]
+  ],
+  "kb": 31
+ },
+ "Structure/Aluminum/1x1 2x Half-C Alu": {
+  "tris": 12844,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    -0.3
+   ],
+   [
+    0.25,
+    17.25,
+    0.25
+   ]
+  ],
+  "kb": 62
+ },
+ "Electronics/Sensors/Line Sensor": {
+  "tris": 40510,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.251,
+    0,
+    -0.908
+   ],
+   [
+    0.251,
+    0.795,
+    1.322
+   ]
+  ],
+  "kb": 108
+ },
+ "Motion/Sprockets/HS 12T Sprocket": {
+  "tris": 21657,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.313,
+    -0.846,
+    -0.846
+   ],
+   [
+    0.312,
+    0.846,
+    0.846
+   ]
+  ],
+  "kb": 76
+ },
+ "Structure/Red License Plate": {
+  "tris": 57628,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.12,
+    -2.244,
+    -1.244
+   ],
+   [
+    0.12,
+    2.244,
+    1.244
+   ]
+  ],
+  "kb": 153
+ },
+ "Structure/Blue License Plate": {
+  "tris": 57628,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.12,
+    -2.244,
+    -1.244
+   ],
+   [
+    0.12,
+    2.244,
+    1.244
+   ]
+  ],
+  "kb": 153
+ },
+ "Electronics/V5 Brain Mounting Flange Long": {
+  "tris": 14488,
+  "simplify": 1,
+  "bb": [
+   [
+    -0.242,
+    -0.09,
+    -1.727
+   ],
+   [
+    0.488,
+    0.28,
+    1.727
+   ]
+  ],
+  "kb": 77
+ },
+ "Electronics/Sensors/Ultrasonic Sensor": {
+  "tris": 33992,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -1.599,
+    -0.157,
+    -0.591
+   ],
+   [
+    1.599,
+    0.65,
+    0.602
+   ]
+  ],
+  "kb": 101
+ },
+ "Electronics/Sensors/Limit Switch": {
+  "tris": 20262,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.628,
+    -0.079,
+    -1.499
+   ],
+   [
+    1.903,
+    0.415,
+    0.084
+   ]
+  ],
+  "kb": 62
+ },
+ "Motion/Turntables/Turntable Bearing 66T": {
+  "tris": 23948,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -2.054,
+    -0.785,
+    -2.149
+   ],
+   [
+    2.195,
+    0.36,
+    2.1
+   ]
+  ],
+  "kb": 78
+ },
+ "Electronics/V5 Brain Protector": {
+  "tris": 7527,
+  "simplify": 1,
+  "bb": [
+   [
+    -2.715,
+    -0.733,
+    -1.965
+   ],
+   [
+    2.715,
+    -0.315,
+    1.965
+   ]
+  ],
+  "kb": 46
+ },
+ "Motion/Chain, Tank Tread/Single Bogie Wheel": {
+  "tris": 36410,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.482,
+    -1.24,
+    -0.807
+   ],
+   [
+    0.482,
+    0.315,
+    0.748
+   ]
+  ],
+  "kb": 106
+ },
+ "Motion/Advanced/276-2045-066 Cam Follower": {
+  "tris": 18236,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.25,
+    -2.598,
+    -0.245
+   ],
+   [
+    0.25,
+    2.5,
+    0.245
+   ]
+  ],
+  "kb": 55
+ },
+ "Electronics/V5 Motor LS Shaft": {
+  "tris": 28508,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -2.819,
+    -0.628,
+    -0.65
+   ],
+   [
+    2.5,
+    1.628,
+    0.65
+   ]
+  ],
+  "kb": 89
+ },
+ "Electronics/V5 Motor HS Shaft": {
+  "tris": 28604,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -2.819,
+    -0.628,
+    -0.65
+   ],
+   [
+    2.5,
+    1.628,
+    0.65
+   ]
+  ],
+  "kb": 90
+ },
+ "Structure/Aluminum/2x U-Chan Alu": {
+  "tris": 24056,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.321,
+    -0.25,
+    -0.313
+   ],
+   [
+    0.821,
+    9.85,
+    0.704
+   ]
+  ],
+  "kb": 71
+ },
+ "Motion/Linear Slides/Slide Truck Outer": {
+  "tris": 21092,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.5,
+    -0.25,
+    0
+   ],
+   [
+    0.5,
+    1.75,
+    0.56
+   ]
+  ],
+  "kb": 75
+ },
+ "Structure/Aluminum/3x C-Chan Alu": {
+  "tris": 24452,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    -0.3
+   ],
+   [
+    1.25,
+    17.3,
+    0.25
+   ]
+  ],
+  "kb": 72
+ },
+ "Structure/Steel/2x C-Chan Steel": {
+  "tris": 24180,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    -0.296
+   ],
+   [
+    0.75,
+    17.25,
+    0.25
+   ]
+  ],
+  "kb": 73
+ },
+ "Electronics/Sensors/Optical Shaft Encoder": {
+  "tris": 43689,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -1.004,
+    0,
+    -2.146
+   ],
+   [
+    0.984,
+    0.795,
+    0.512
+   ]
+  ],
+  "kb": 128
+ },
+ "Structure/Steel/2x2 Angle Steel": {
+  "tris": 28148,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.296,
+    -0.25,
+    -0.296
+   ],
+   [
+    0.704,
+    17.25,
+    0.704
+   ]
+  ],
+  "kb": 84
+ },
+ "Structure/Aluminum/2x2 Angle Alu": {
+  "tris": 28316,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.296,
+    -0.25,
+    -0.296
+   ],
+   [
+    0.704,
+    17.25,
+    0.704
+   ]
+  ],
+  "kb": 84
+ },
+ "Structure/Aluminum/2x C-Chan Alu": {
+  "tris": 25268,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    -0.3
+   ],
+   [
+    0.75,
+    17.25,
+    0.25
+   ]
+  ],
+  "kb": 71
+ },
+ "Motion/Sprockets/Tank Tread 15T Drive Wheel": {
+  "tris": 20516,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.5,
+    -1.002,
+    -0.997
+   ],
+   [
+    0.5,
+    0.994,
+    1.002
+   ]
+  ],
+  "kb": 68
+ },
+ "Motion/Advanced/276-2045-033 Lead Screw Mounting Bracket": {
+  "tris": 27633,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.553,
+    -0.728,
+    -0.864
+   ],
+   [
+    0.652,
+    0.552,
+    0.864
+   ]
+  ],
+  "kb": 91
+ },
+ "Motion/Chain, Tank Tread/Double Bogie Wheel": {
+  "tris": 62771,
+  "simplify": 0.47792770546908603,
+  "bb": [
+   [
+    -0.974,
+    -0.295,
+    -0.807
+   ],
+   [
+    0.974,
+    2.028,
+    0.748
+   ]
+  ],
+  "kb": 175
+ },
+ "Structure/Steel/5x C-Chan Steel": {
+  "tris": 33552,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    -0.296
+   ],
+   [
+    2.25,
+    17.25,
+    0.25
+   ]
+  ],
+  "kb": 100
+ },
+ "Structure/Aluminum/5x C-Chan Alu": {
+  "tris": 34640,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.25,
+    -0.25,
+    -0.3
+   ],
+   [
+    2.25,
+    17.25,
+    0.25
+   ]
+  ],
+  "kb": 99
+ },
+ "Motion/Sprockets/HS 18T Sprocket": {
+  "tris": 47128,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.312,
+    -1.193,
+    -1.211
+   ],
+   [
+    0.313,
+    1.192,
+    1.211
+   ]
+  ],
+  "kb": 157
+ },
+ "Electronics/V5 Radio": {
+  "tris": 18496,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -1.663,
+    -0.236,
+    -0.501
+   ],
+   [
+    1.663,
+    0.63,
+    0.501
+   ]
+  ],
+  "kb": 73
+ },
+ "Motion/Wheels/2.75 Half Omni Wheel": {
+  "tris": 69696,
+  "simplify": 0.43044077134986225,
+  "bb": [
+   [
+    -0.295,
+    -1.376,
+    -1.345
+   ],
+   [
+    0.308,
+    1.376,
+    1.378
+   ]
+  ],
+  "kb": 190
+ },
+ "Structure/Steel/3x3 Angle Steel": {
+  "tris": 46364,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.296,
+    -0.25,
+    -0.296
+   ],
+   [
+    1.204,
+    17.25,
+    1.204
+   ]
+  ],
+  "kb": 136
+ },
+ "Motion/Wheels/4 Half Omni Wheel": {
+  "tris": 53402,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.601,
+    -1.939,
+    -2.21
+   ],
+   [
+    -0.074,
+    2.21,
+    1.939
+   ]
+  ],
+  "kb": 179
+ },
+ "Motion/Wheels/3.25 Half Omni Wheel": {
+  "tris": 157155,
+  "simplify": 0.19089433998281952,
+  "bb": [
+   [
+    0.065,
+    -1.624,
+    -1.623
+   ],
+   [
+    0.488,
+    1.61,
+    1.624
+   ]
+  ],
+  "kb": 217
+ },
+ "Motion/Wheels/3.25 Traction Wheel": {
+  "tris": 95188,
+  "simplify": 0.31516577719880656,
+  "bb": [
+   [
+    -0.375,
+    -1.625,
+    -1.604
+   ],
+   [
+    0.375,
+    1.625,
+    1.624
+   ]
+  ],
+  "kb": 203
+ },
+ "Motion/Sprockets/HS 24T Sprocket": {
+  "tris": 81477,
+  "simplify": 0.36820206929562943,
+  "bb": [
+   [
+    -0.312,
+    -1.578,
+    -1.577
+   ],
+   [
+    0.313,
+    1.578,
+    1.578
+   ]
+  ],
+  "kb": 207
+ },
+ "Electronics/Sensors/Bumper Switch": {
+  "tris": 95724,
+  "simplify": 0.31340102795537167,
+  "bb": [
+   [
+    -0.494,
+    -0.995,
+    -0.14
+   ],
+   [
+    0.494,
+    0.995,
+    0.771
+   ]
+  ],
+  "kb": 216
+ },
+ "Motion/Sprockets/HS 30T Sprocket": {
+  "tris": 103782,
+  "simplify": 0.2890674683471122,
+  "bb": [
+   [
+    -0.313,
+    -1.935,
+    -1.945
+   ],
+   [
+    0.312,
+    1.935,
+    1.945
+   ]
+  ],
+  "kb": 219
+ },
+ "Motion/Wheels/4 High Traction": {
+  "tris": 42374,
+  "simplify": 0.5,
+  "bb": [
+   [
+    -0.379,
+    -2,
+    -2
+   ],
+   [
+    0.375,
+    2,
+    2
+   ]
+  ],
+  "kb": 138
+ },
+ "Motion/Gears/HS 84T Gear": {
+  "tris": 96284,
+  "simplify": 0.31157824768393505,
+  "bb": [
+   [
+    -0.25,
+    -1.791,
+    -1.791
+   ],
+   [
+    0.25,
+    1.791,
+    1.791
+   ]
+  ],
+  "kb": 208
+ },
+ "Motion/Wheels/4 Mecanum Right Wheel": {
+  "tris": 93916,
+  "simplify": 0.3194343881766685,
+  "bb": [
+   [
+    -1.015,
+    -2.024,
+    -2.025
+   ],
+   [
+    1.015,
+    2.025,
+    2.023
+   ]
+  ],
+  "kb": 210
+ },
+ "Motion/Wheels/4 Mecanum Left Wheel": {
+  "tris": 94158,
+  "simplify": 0.3186133945071051,
+  "bb": [
+   [
+    -1.015,
+    -2.024,
+    -2.025
+   ],
+   [
+    1.015,
+    2.025,
+    2.023
+   ]
+  ],
+  "kb": 210
+ },
+ "Electronics/V5 Battery": {
+  "tris": 73292,
+  "simplify": 0.4093216176390329,
+  "bb": [
+   [
+    -3.232,
+    -0.305,
+    -0.914
+   ],
+   [
+    3.158,
+    0.892,
+    0.914
+   ]
+  ],
+  "kb": 197
+ },
+ "Motion/Wheels/2.75 Omni Wheel": {
+  "tris": 141948,
+  "simplify": 0.21134499957731,
+  "bb": [
+   [
+    -0.61,
+    -1.376,
+    -1.378
+   ],
+   [
+    0.61,
+    1.376,
+    1.378
+   ]
+  ],
+  "kb": 229
+ },
+ "Motion/Wheels/4 Traction Wheel": {
+  "tris": 70798,
+  "simplify": 0.42374078363795586,
+  "bb": [
+   [
+    -0.425,
+    -2,
+    -2
+   ],
+   [
+    0.453,
+    2,
+    2
+   ]
+  ],
+  "kb": 201
+ },
+ "Motion/Wheels/4 Omni Wheel": {
+  "tris": 118053,
+  "simplify": 0.25412314807755837,
+  "bb": [
+   [
+    -0.575,
+    -2.091,
+    -2.091
+   ],
+   [
+    0.575,
+    2.089,
+    2.091
+   ]
+  ],
+  "kb": 236
+ },
+ "Electronics/V5 Motor": {
+  "tris": 165963,
+  "simplify": 0.18076318215505865,
+  "bb": [
+   [
+    -1.128,
+    -0.65,
+    -1.079
+   ],
+   [
+    1.128,
+    0.65,
+    1.768
+   ]
+  ],
+  "kb": 248
+ },
+ "Motion/Wheels/5 Traction Wheel": {
+  "tris": 65009,
+  "simplify": 0.46147456506022244,
+  "bb": [
+   [
+    -0.503,
+    -2.549,
+    -2.549
+   ],
+   [
+    0.503,
+    2.549,
+    2.549
+   ]
+  ],
+  "kb": 204
+ },
+ "Motion/Wheels/3.25 Omni Wheel": {
+  "tris": 363804,
+  "simplify": 0.08246198502490353,
+  "bb": [
+   [
+    -0.488,
+    -1.624,
+    -1.623
+   ],
+   [
+    0.488,
+    1.624,
+    1.622
+   ]
+  ],
+  "kb": 401
+ },
+ "Electronics/Sensors/V5 Vision Sensor": {
+  "tris": 164794,
+  "simplify": 0.1820454628202483,
+  "bb": [
+   [
+    -1.248,
+    -1.063,
+    -0.752
+   ],
+   [
+    1.248,
+    1.101,
+    0.138
+   ]
+  ],
+  "kb": 283
+ },
+ "Motion/Wheels/169 Traction Wheel": {
+  "tris": 203056,
+  "simplify": 0.14774249468127018,
+  "bb": [
+   [
+    -0.413,
+    -2.187,
+    -2.185
+   ],
+   [
+    0.417,
+    2.185,
+    2.188
+   ]
+  ],
+  "kb": 272
+ },
+ "Electronics/V5 Brain": {
+  "tris": 274509,
+  "simplify": 0.10928603433767199,
+  "bb": [
+   [
+    -5.416,
+    0.007,
+    -0.054
+   ],
+   [
+    0.097,
+    3.937,
+    1.187
+   ]
+  ],
+  "kb": 622
+ },
+ "Electronics/V5 Controller": {
+  "tris": 389867,
+  "simplify": 0.08,
+  "bb": [
+   [
+    -3.381,
+    -1.399,
+    -1.571
+   ],
+   [
+    3.381,
+    1.293,
+    3.252
+   ]
+  ],
+  "kb": 616
+ }
+}

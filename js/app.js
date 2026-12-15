@@ -4,6 +4,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import * as P from './parts.js';
 import * as A from './analysis.js';
 import { starter } from './templates.js';
+import * as M from './models.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -77,7 +78,7 @@ function sync() {
   for (const [id, m] of meshes) if (!ids.has(id)) { group.remove(m); m.material.dispose(); meshes.delete(id); }
   const order = buildOrder();
   for (const p of parts) {
-    let m = meshes.get(p.id); const key = p.kind + JSON.stringify(p.params);
+    let m = meshes.get(p.id); const key = P.meshKey(p);
     if (!m || m.userData.key !== key) { if (m) { group.remove(m); m.material.dispose(); } m = P.makeMesh(p); m.userData = { id: p.id, key }; group.add(m); meshes.set(p.id, m); }
     m.position.fromArray(p.pos); m.quaternion.fromArray(p.quat); m.material.wireframe = wire;
     m.visible = !p.hidden && (buildStep < 0 || order.indexOf(p.id) <= buildStep);
@@ -118,7 +119,7 @@ function loadProject(o, push = true) {
   if (!o || !Array.isArray(o.parts)) throw new Error('Not a VEX build sim design');
   for (const p of o.parts) if (!P.KINDS[p.kind]) throw new Error(`Unknown part kind: ${p.kind}`);
   if (push) pushUndo();
-  parts = o.parts.map(p => ({ id: String(p.id || uid()), name: String(p.name || P.label(p)), kind: p.kind, params: { ...P.LIB.find(l => l.kind === p.kind).params, ...p.params }, pos: p.pos.map(Number), quat: p.quat.map(Number), mass: p.mass ?? null, hidden: !!p.hidden, ...(p.link ? { link: String(p.link) } : {}) }));
+  parts = o.parts.map(p => ({ id: String(p.id || uid()), name: String(p.name || P.label(p)), kind: p.kind, params: { ...P.LIB.find(l => l.kind === p.kind)?.params, ...p.params }, pos: p.pos.map(Number), quat: p.quat.map(Number), mass: p.mass ?? null, hidden: !!p.hidden, ...(p.link ? { link: String(p.link) } : {}) }));
   settings = { ...defaults(), ...(o.settings || {}) };
   settings.drive = { ...defaults().drive, ...(o.settings?.drive || {}) }; settings.arm = { ...defaults().arm, ...(o.settings?.arm || {}) };
   sync();
@@ -697,21 +698,23 @@ vp.addEventListener('drop', e => {
   const h = pick(e); const at = h ? h.point : groundPoint(e); addPart(i, at);
 });
 const thumbs = {};
-function makeThumbs() {
-  const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.setSize(144, 112);
+// One shared renderer works through a queue of library items, so batches added later just join the queue.
+const thumbQ = []; let thumbR = null;
+function makeThumbs(list = P.LIB.map((_, i) => i)) {
+  thumbQ.push(...list); if (thumbR) return;
+  const r = thumbR = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.setSize(144, 112);
   const s = new THREE.Scene(); s.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2)); const dl = new THREE.DirectionalLight(0xffffff, 2); dl.position.set(3, 5, 4); s.add(dl);
   const c = new THREE.PerspectiveCamera(30, 144 / 112, 0.01, 500);
-  let i = 0;
   const step = () => {
-    for (let k = 0; k < 4 && i < P.LIB.length; k++, i++) {
-      const L = P.LIB[i], m = P.makeMesh({ kind: L.kind, params: L.params });
+    for (let k = 0; k < 6 && thumbQ.length; k++) {
+      const i = thumbQ.shift(), L = P.LIB[i], m = P.makeMesh({ kind: L.kind, params: L.params });
       m.quaternion.fromArray(P.defaultQuat(L.kind)); s.add(m); m.updateMatrixWorld();
-      const b = new THREE.Box3().setFromObject(m), ctr = b.getCenter(new V()), rad = b.getSize(new V()).length() / 2;
+      const bb = new THREE.Box3().setFromObject(m), ctr = bb.getCenter(new V()), rad = bb.getSize(new V()).length() / 2;
       c.position.copy(ctr).add(new V(1, 0.9, 1.3).normalize().multiplyScalar(rad / Math.sin(THREE.MathUtils.degToRad(15)) * 0.9)); c.lookAt(ctr);
       r.render(s, c); thumbs[i] = r.domElement.toDataURL(); s.remove(m); m.material.dispose();
     }
     renderLib();
-    if (i < P.LIB.length) setTimeout(step, 16); else { r.dispose(); r.forceContextLoss?.(); }
+    if (thumbQ.length) setTimeout(step, 16); else { r.dispose(); r.forceContextLoss?.(); thumbR = null; }
   };
   step();
 }
@@ -951,7 +954,7 @@ $('#an-arm').addEventListener('change', e => { const k = e.target.dataset.arm; i
 
 // build tab
 function buildOrder() {
-  const rank = { channel: 0, angle: 0, bar: 0, plastic: 0.5, spacer: 0.6, screw: 0.7, nut: 0.8, standoff: 1, bearing: 2, shaft: 3, collar: 3.5, motor: 4, gear: 5, wheel: 6, cylinder: 7, tank: 7, battery: 8, brain: 8, radio: 8 };
+  const rank = { model: 4.5, channel: 0, angle: 0, bar: 0, plastic: 0.5, spacer: 0.6, screw: 0.7, nut: 0.8, standoff: 1, bearing: 2, shaft: 3, collar: 3.5, motor: 4, gear: 5, wheel: 6, cylinder: 7, tank: 7, battery: 8, brain: 8, radio: 8 };
   return parts.filter(p => !p.hidden).slice().sort((a, b) => (rank[a.kind] - rank[b.kind]) || (a.pos[1] - b.pos[1]) || (a.pos[2] - b.pos[2])).map(p => p.id);
 }
 function renderBuild() {
@@ -1086,4 +1089,22 @@ undoS = []; redoS = [];
 setTool('select'); renderLib(); openSub('mass');
 $('#loading').hidden = true;
 setTimeout(makeThumbs, 50);
+// Real VEX models: swap them in for built-in parts, and list every converted STEP part in the library.
+(async () => {
+  const man = await M.loadManifest(), names = Object.keys(man).sort();
+  if (!names.length) return;
+  Object.assign(P.MODELS, man);
+  const first = P.LIB.length;
+  for (const n of names) { const segs = n.split('/'); P.LIB.push({ cat: 'VEX parts: ' + segs[0], name: segs[segs.length - 1], kind: 'model', params: { file: n } }); }
+  renderLib();
+  const need = new Set(parts.map(p => P.realName(p.kind, p.params)).filter(Boolean));
+  for (const L of P.LIB.slice(0, first)) { const n = P.realName(L.kind, L.params); if (n) need.add(n); }
+  const get = async n => { const g = await M.loadModel(n); if (g) P.setReal(n, g, M.volume(g)); };
+  await Promise.all([...need].map(get)); sync();
+  const idx = n => first + names.indexOf(n);
+  makeThumbs([...P.LIB.slice(0, first).map((L, i) => P.realName(L.kind, L.params) ? i : -1).filter(i => i >= 0), ...[...need].map(idx).filter(i => i >= first)]);
+  const rest = names.filter(n => !need.has(n));
+  for (let i = 0; i < rest.length; i += 8) { const b = rest.slice(i, i + 8); await Promise.all(b.map(get)); makeThumbs(b.map(idx)); }
+  sync();
+})();
 window.__vexsim = { get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items };

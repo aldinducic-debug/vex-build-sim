@@ -332,7 +332,7 @@ export function bom(parts) {
     const e = g.get(k) || { label: label(p), size: sizeText(p), mat: p.params.mat, qty: 0, mass: 0, kind: p.kind };
     e.qty++; e.mass += partMass(p); g.set(k, e);
   }
-  const order = ['channel', 'angle', 'bar', 'plastic', 'standoff', 'shaft', 'gear', 'bearing', 'wheel', 'motor', 'brain', 'battery', 'radio', 'cylinder', 'tank', 'screw', 'nut', 'spacer', 'collar'];
+  const order = ['channel', 'angle', 'bar', 'plastic', 'standoff', 'shaft', 'gear', 'bearing', 'wheel', 'motor', 'brain', 'battery', 'radio', 'cylinder', 'tank', 'screw', 'nut', 'spacer', 'collar', 'model'];
   return [...g.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.label.localeCompare(b.label));
 }
 export function cutList(parts) {

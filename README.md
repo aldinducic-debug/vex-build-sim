@@ -68,3 +68,7 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 - `js/parts.js`: part library, geometry, section properties, masses
 - `js/analysis.js`: balance, frame solver, drive/arm friction, parts list and cut list
 - `js/templates.js`: the starter robot
+
+## Real part models
+
+`parts/` holds the official VEX STEP files (Git LFS). `tools/convert-step.js` turns them into small compressed GLB models in `models/` (14 MB for all 243). The app swaps them in for wheels, gears, motors, brain, battery, radio, nuts, collars and bearings, and lists every model under "VEX parts" in the library. Metal structure stays procedural so lengths stay adjustable.

@@ -247,10 +247,68 @@ export const LIB = [
 /* ---------- instances ---------- */
 const geoCache = new Map();
 export function geometry(kind, params) {
-  const key = kind + JSON.stringify(params);
-  if (!geoCache.has(key)) geoCache.set(key, KINDS[kind].geo(params));
+  const name = realName(kind, params), real = name && REAL.get(name);
+  const key = (real ? 'R:' : '') + kind + JSON.stringify(params);
+  if (!geoCache.has(key)) geoCache.set(key, real ? (kind === 'model' ? real : aligned(real, procGeo(kind, params))) : KINDS[kind].geo(params));
   return geoCache.get(key);
 }
+const procGeo = (kind, params) => { const k = kind + JSON.stringify(params); if (!geoCache.has(k)) geoCache.set(k, KINDS[kind].geo(params)); return geoCache.get(k); };
+// Key that changes when a part's real model arrives, so the app rebuilds its mesh.
+export const meshKey = p => (REAL.has(realName(p.kind, p.params)) ? 'R:' : '') + p.kind + JSON.stringify(p.params);
+
+/* ---------- real models (STEP → GLB, see models.js) ---------- */
+const REAL = new Map(), VOL = new Map();
+export const MODELS = {}; // manifest: name → { bb, kb, ... }
+export function setReal(name, geo, vol) { REAL.set(name, geo); VOL.set(name, vol); }
+export const hasModel = name => !!MODELS[name];
+// Which converted model stands in for a built-in part, if any.
+export function realName(kind, p) {
+  const pick = n => (MODELS[n] ? n : null);
+  switch (kind) {
+    case 'model': return p.file;
+    case 'gear': return pick(`Motion/Gears/HS ${p.teeth}T Gear`);
+    case 'wheel': return pick(`Motion/Wheels/${p.d} ${p.type === 'omni' ? 'Omni' : 'Traction'} Wheel`);
+    case 'motor': return p.watt === 11 ? pick('Electronics/V5 Motor Simple') : null;
+    case 'brain': return pick('Electronics/V5 Brain Simple');
+    case 'battery': return pick('Electronics/V5 Battery Simple');
+    case 'radio': return pick('Electronics/V5 Radio Simple');
+    case 'nut': return pick('Screws, Nuts, Standoffs/Nut Keps');
+    case 'collar': return pick('Shafts, Bearings, Hardware/Collars/LS Shaft Collar, Set Screw');
+    case 'bearing': return pick('Shafts, Bearings, Hardware/Bearings/Bearing Flat HS');
+    default: return null;
+  }
+}
+// Turn and move a real model so its box matches the built-in part's box (same axes, same centre).
+const ROTS = (() => {
+  const out = [], perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  for (const pm of perms) for (let sg = 0; sg < 8; sg++) {
+    const m = new THREE.Matrix4(), e = Array(16).fill(0); e[15] = 1;
+    pm.forEach((src, row) => { e[src * 4 + row] = sg >> row & 1 ? -1 : 1; });
+    m.fromArray(e); if (m.determinant() > 0) out.push(m);
+  }
+  return out;
+})();
+const ORIENT = { motor: null }; // per-kind fixed turn when the box alone is ambiguous
+function aligned(real, proc) {
+  proc.computeBoundingBox(); real.computeBoundingBox();
+  const ps = proc.boundingBox.getSize(new THREE.Vector3()), pc = proc.boundingBox.getCenter(new THREE.Vector3());
+  let best = null, err = Infinity;
+  for (const R of ROTS) {
+    const b = real.boundingBox.clone().applyMatrix4(R), s = b.getSize(new THREE.Vector3());
+    const e = Math.abs(s.x - ps.x) + Math.abs(s.y - ps.y) + Math.abs(s.z - ps.z);
+    if (e < err - 1e-6) { err = e; best = R; }
+  }
+  const g = real.clone().applyMatrix4(best); g.computeBoundingBox();
+  g.translate(...pc.sub(g.boundingBox.getCenter(new THREE.Vector3())).toArray());
+  return g;
+}
+const DENSITY = name => /Electronics/.test(name) ? 1400 : /Steel|Screw|Nut(?! Hex Nylon)|Shaft(?! Collar)|Washer \(Steel|Collar|Bearing Flat HS/.test(name) && !/Nylon|Plastic|Teflon|Rubber/.test(name) ? 7850 : /Alu|Aluminum|Structure/.test(name) && !/License/.test(name) ? 2700 : 1150;
+KINDS.model = {
+  cat: 'Real parts', label: p => p.file.split('/').pop(), size: p => p.file.split('/').slice(0, -1).join(' / '), fields: [],
+  geo: p => { const bb = MODELS[p.file]?.bb || [[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]]; return merge([prep(box(bb[0][0], bb[1][0], bb[0][1], bb[1][1], bb[0][2], bb[1][2]), 0x6b7079)]); },
+  sym: () => ({ axis: 0, c: 0 }),
+  mass: p => { const v = VOL.get(p.file); if (v != null) return v * IN ** 3 * DENSITY(p.file); const bb = MODELS[p.file]?.bb; return bb ? (bb[1][0] - bb[0][0]) * (bb[1][1] - bb[0][1]) * (bb[1][2] - bb[0][2]) * 0.25 * IN ** 3 * DENSITY(p.file) : 0.01; },
+};
 export function makeMesh(part) {
   const K = KINDS[part.kind];
   const mat = new THREE.MeshStandardMaterial({
