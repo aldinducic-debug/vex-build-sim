@@ -209,12 +209,12 @@ function loadProject(o, push = true) {
 const hdlG = new THREE.Group(); hdlG.renderOrder = 20; scene.add(hdlG);
 const hdlGeo = new THREE.ConeGeometry(0.2, 0.45, 18).rotateZ(-Math.PI / 2);   // points along +x
 const hdlMat = new THREE.MeshBasicMaterial({ color: 0xffb020, depthTest: false, transparent: true, opacity: 0.95 });
-let sizing = null;
+let sizing = null, grabbing = false;   // grabbing: a part is being dragged, so the length handles hide
 const sizable = p => p && p.kind !== 'string' && !P.KINDS[p.kind].fixed && (P.KINDS[p.kind].holes || p.kind === 'shaft' || p.kind === 'standoff');
 function sizeText(p) { return P.KINDS[p.kind].holes ? `${p.params.holes} holes · ${f1(p.params.holes * 0.5)}"` : `${p.params.len}" long`; }
 function updateHandles() {
   hdlG.clear();
-  const p = sel.length === 1 ? partById(sel[0]) : null, show = sizable(p) && !p.hidden && buildStep < 0 && mode === 'build' && !place && (tool === 'select' || tool === 'move') && !(fea && fea.ok);
+  const p = sel.length === 1 ? partById(sel[0]) : null, show = sizable(p) && !p.hidden && buildStep < 0 && mode === 'build' && !place && !grabbing && (tool === 'select' || tool === 'move') && !(fea && fea.ok);
   $('#szlabel').hidden = !show; if (!show) return;
   const m = meshes.get(p.id); if (!m) return; m.updateMatrixWorld();
   const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox(); const bb = g.boundingBox, cy = (bb.min.y + bb.max.y) / 2, cz = (bb.min.z + bb.max.z) / 2;
@@ -324,6 +324,7 @@ canvas.addEventListener('pointermove', e => {
     const pm = meshes.get(grab.h.id); pm.updateMatrixWorld();
     grab = { ids, pid: grab.pid, ex: new Set(ids), touched: hw.touched, prim: grab.h.id, M0: pm.matrixWorld.clone(), off: pm.position.clone().sub(grab.h.point),
       start: ids.map(id => { const m = meshes.get(id); m.updateMatrix(); return [id, m.matrix.clone()]; }) };
+    grabbing = true; updateHandles();
     hint('Drop it on a face: the label shows how it fits and the green screws what bolts. R turns it, Tab picks another fit, Alt drops it exactly.');
   }
   grabMove(e);
@@ -365,13 +366,13 @@ function grabMove(e) {
 const endGrab = () => {
   if (!grab) return; orbit.enabled = true;
   if (grab.pend) { grab = null; return; }
-  const g = grab; grab = null; justDragged = true; clearPreview();
+  const g = grab; grab = null; grabbing = false; justDragged = true; clearPreview();
   for (const id of g.ids) { const q = partById(id); q.pos = q.pos.map(r4); q.quat = q.quat.map(v => Math.round(v * 1e6) / 1e6); if (!P.isHardware(q.kind)) { if (g.cur?.nest) q.nest = 1; else delete q.nest; } }
   const loose = unbolted(g.touched); if (loose.size) parts = parts.filter(q => !loose.has(q.id) && !loose.has(q.link));
   changed(); afterDrop(g.ids, loose.size ? `Unbolted ${loose.size} screw${loose.size > 1 ? 's' : ''}. ` : '', { noSeat: true }); hint();
 };
 const cancelGrab = () => {
-  if (!grab) return; orbit.enabled = true; const was = grab; grab = null; clearPreview();
+  if (!grab) return; orbit.enabled = true; const was = grab; grab = null; grabbing = false; clearPreview();
   if (!was.pend) { try { canvas.releasePointerCapture(was.pid); } catch {} restore(undoS.pop()); justDragged = true; toast('Move cancelled'); }
   hint();
 };
