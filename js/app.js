@@ -33,6 +33,7 @@ function defaults() {
 
 /* ---------- renderer & scene ---------- */
 const vp = $('#vp'), canvas = $('#c');
+const TMP = '__place';   // id of the stand-in part used while placing
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -90,8 +91,9 @@ function sync() {
     let m = meshes.get(p.id); const key = P.meshKey(p);
     if (!m || m.userData.key !== key) { if (m) { group.remove(m); m.material.dispose(); } m = P.makeMesh(p); m.userData = { id: p.id, key }; group.add(m); meshes.set(p.id, m); }
     m.position.fromArray(p.pos); m.quaternion.fromArray(p.quat); m.material.wireframe = wire;
+    if (!!p.nest !== m.material.polygonOffset) { m.material.polygonOffset = !!p.nest; m.material.polygonOffsetFactor = -1; m.material.polygonOffsetUnits = -2; m.material.needsUpdate = true; }   // nested walls share a plane: draw this one in front
     if (p.kind === 'string') { m.position.set(0, 0, 0); m.quaternion.identity(); }
-    m.visible = !p.hidden && (buildStep < 0 || order.indexOf(p.id) <= buildStep);
+    m.visible = p.id !== TMP && !p.hidden && (buildStep < 0 || order.indexOf(p.id) <= buildStep);
     m.updateMatrixWorld();
   }
   for (const p of parts) if (p.kind === 'string') stringMesh(p);
@@ -165,7 +167,7 @@ function items() {
 }
 
 /* ---------- history ---------- */
-const snapshot = () => JSON.stringify({ parts, loads, groups });
+const snapshot = () => JSON.stringify({ parts: parts.filter(p => p.id !== TMP), loads, groups });
 function pushUndo() { undoS.push(snapshot()); if (undoS.length > 120) undoS.shift(); redoS.length = 0; }
 function act(fn) { pushUndo(); fn(); changed(); }
 function restore(s) { const o = JSON.parse(s); parts = o.parts; loads = o.loads || []; groups = o.groups || []; sel = sel.filter(id => partById(id)); changed(); }
@@ -183,7 +185,7 @@ function changed() {
 }
 let dirty = false, thumbT;
 function flushSave() { clearTimeout(saveT); if (curD && dirty) { PR.save(curD, project()); dirty = false; } }
-const project = () => ({ app: 'vex-build-sim', version: 1, parts, loads, groups, settings });
+const project = () => ({ app: 'vex-build-sim', version: 1, parts: parts.filter(p => p.id !== TMP), loads, groups, settings });
 function loadProject(o, push = true) {
   if (!o || !Array.isArray(o.parts)) throw new Error('Not a VEX build sim design');
   for (const p of o.parts) if (!P.KINDS[p.kind]) throw new Error(`Unknown part kind: ${p.kind}`);
@@ -320,11 +322,16 @@ canvas.addEventListener('pointermove', e => {
     pushUndo(); canvas.setPointerCapture(grab.pid); tc.detach();
     const solidSel = sel.filter(id => partById(id)?.kind !== 'string'), hw = hardwareOf(solidSel), ids = [...new Set([...solidSel, ...hw.carry])];
     const pm = meshes.get(grab.h.id); pm.updateMatrixWorld();
-    grab = { ids, ex: new Set(ids), touched: hw.touched, prim: grab.h.id, M0: pm.matrixWorld.clone(), off: pm.position.clone().sub(grab.h.point),
+    grab = { ids, pid: grab.pid, ex: new Set(ids), touched: hw.touched, prim: grab.h.id, M0: pm.matrixWorld.clone(), off: pm.position.clone().sub(grab.h.point),
       start: ids.map(id => { const m = meshes.get(id); m.updateMatrix(); return [id, m.matrix.clone()]; }) };
-    hint('Drop it on a face: it lands on the nearest holes, flush. Auto-bolt screws it on.');
+    hint('Drop it on a face: the label shows how it fits and the green screws what bolts. R turns it, Tab picks another fit, Alt drops it exactly.');
   }
-  const p = partById(grab.prim), pm = meshes.get(grab.prim), h = pickEx(e, grab.ex);
+  grabMove(e);
+}, { capture: true });
+function grabMove(e) {
+  if (!grab || grab.pend || !e) return;
+  grab.lastE = e;
+  const p = partById(grab.prim), pm = meshes.get(grab.prim), h = pickEx(e, grab.ex); grab.hitPt = h?.point || null;
   const q0 = new THREE.Quaternion().setFromRotationMatrix(grab.M0);
   let Q = q0.clone(), pos, n;
   if (h) {
@@ -334,11 +341,13 @@ canvas.addEventListener('pointermove', e => {
       const wa = inPlaneAxis(Q, n), wb = inPlaneAxis(meshes.get(h.id).quaternion, n), ang = Math.atan2(new V().crossVectors(wa, wb).dot(n), wa.dot(wb));
       Q = new THREE.Quaternion().setFromAxisAngle(n, ang - Math.round(ang / (Math.PI / 2)) * (Math.PI / 2)).multiply(Q);
     }
+    if (grab.yaw) Q = new THREE.Quaternion().setFromAxisAngle(n, grab.yaw * Math.PI / 2).multiply(Q);
     const off = AXIAL.has(p.kind) ? new V() : grab.off.clone().addScaledVector(n, -grab.off.dot(n));
     const sp = latticeSnap(h, h.point.clone().add(off)); pos = sp.addScaledVector(n, -sp.clone().sub(h.point).dot(n));
   } else {
     const g = groundPoint(e); if (!g) return;
     n = new V(0, 1, 0); const t = g.add(grab.off.clone().setY(0)); pos = new V(Math.round(t.x * 2) / 2, 0, Math.round(t.z * 2) / 2);
+    if (grab.yaw) Q = new THREE.Quaternion().setFromAxisAngle(n, grab.yaw * Math.PI / 2).multiply(Q);
   }
   pm.geometry.computeBoundingBox(); const bb = pm.geometry.boundingBox; let lift = Infinity;
   for (let c = 0; c < 8; c++) lift = Math.min(lift, new V(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z).applyQuaternion(Q).dot(n));
@@ -349,16 +358,22 @@ canvas.addEventListener('pointermove', e => {
     D.clone().multiply(M0).decompose(tp, tq, ts);
     const m = meshes.get(id), q = partById(id); m.position.copy(tp); m.quaternion.copy(tq); m.updateMatrixWorld(); q.pos = tp.toArray(); q.quat = tq.toArray();
   }
+  dropPreview(grab, grab.ids, e);
   for (const q of parts) if (q.kind === 'string') stringMesh(q);
   drawOverlays();
-}, { capture: true });
+}
 const endGrab = () => {
   if (!grab) return; orbit.enabled = true;
   if (grab.pend) { grab = null; return; }
-  const g = grab; grab = null; justDragged = true;
-  for (const id of g.ids) { const q = partById(id); q.pos = q.pos.map(r4); q.quat = q.quat.map(v => Math.round(v * 1e6) / 1e6); }
+  const g = grab; grab = null; justDragged = true; clearPreview();
+  for (const id of g.ids) { const q = partById(id); q.pos = q.pos.map(r4); q.quat = q.quat.map(v => Math.round(v * 1e6) / 1e6); if (!P.isHardware(q.kind)) { if (g.cur?.nest) q.nest = 1; else delete q.nest; } }
   const loose = unbolted(g.touched); if (loose.size) parts = parts.filter(q => !loose.has(q.id) && !loose.has(q.link));
-  changed(); afterDrop(g.ids, loose.size ? `Unbolted ${loose.size} screw${loose.size > 1 ? 's' : ''}. ` : ''); hint();
+  changed(); afterDrop(g.ids, loose.size ? `Unbolted ${loose.size} screw${loose.size > 1 ? 's' : ''}. ` : '', { noSeat: true }); hint();
+};
+const cancelGrab = () => {
+  if (!grab) return; orbit.enabled = true; const was = grab; grab = null; clearPreview();
+  if (!was.pend) { try { canvas.releasePointerCapture(was.pid); } catch {} restore(undoS.pop()); justDragged = true; toast('Move cancelled'); }
+  hint();
 };
 canvas.addEventListener('pointerup', endGrab, { capture: true }); canvas.addEventListener('pointercancel', endGrab);
 function setTool(t) {
@@ -383,7 +398,7 @@ let mate = null;
 const QUICK = { c: 'C-channel 1×2×1', a: 'Angle 2×2', d: 'Standoff', n: 'Nylon spacer', k: 'Shaft collar', t: 'High-strength shaft 1/4"', o: 'Omni wheel 3.25"', y: 'Gear 36T', u: 'V5 Smart Motor 11W',
   'Shift+s': 'Linear slide rail', 'Shift+t': 'Slide truck', 'Shift+g': 'Rack gear', 'Shift+p': 'Pneumatic cylinder', 'Shift+f': 'Flat bar 2×', 'Shift+c': 'C-channel 1×5×1', 'Shift+w': 'Pulley (string spool)' };
 const keyOf = name => { const k = Object.keys(QUICK).find(x => QUICK[x] === name); return k ? k.replace('Shift+', 'Shift+').replace(/(^|\+)([a-z])$/, (m, a, b) => a + b.toUpperCase()) : ''; };
-const KEYS = [['Build', [['Space', 'Find any part by name'], ['B / V', 'Bolt / pivot bolt (a hinge)'], ['Shift+B', 'Auto-bolt every overlap'], ['S', 'String or rubber band'], ['P', 'Sketch polycarbonate'], ['I', 'Insert a part design from this project'], ['[ / ]', 'Shorter / longer by a hole (Shift: 5)'], ['R / T', 'While placing: turn / stand up']]],
+const KEYS = [['Build', [['Space', 'Find any part by name'], ['B / V', 'Bolt / pivot bolt (a hinge)'], ['Shift+B', 'Snap the selection flush and bolt it'], ['Drag', 'Drag a selected part onto another to attach it'], ['Alt + drop', 'Place exactly, no snap or bolt'], ['S', 'String or rubber band'], ['P', 'Sketch polycarbonate'], ['I', 'Insert a part design from this project'], ['[ / ]', 'Shorter / longer by a hole (Shift: 5)'], ['R / T', 'While placing: turn / stand up']]],
   ['Parts', Object.entries(QUICK).map(([k, n]) => [keyOf(n), n])],
   ['Edit', [['Q / W / E', 'Select, move, rotate'], ['J', 'Joint: face onto face'], ['M', 'Measure'], ['L', 'Add a force'], ['Ctrl+D', 'Duplicate'], ['Shift+M', 'Mirror across centre'], ['Delete / X', 'Delete'], ['H / Alt+H', 'Hide / show all'], ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'], ['Ctrl+S', 'Save to a file']]],
   ['View', [['F', 'Fit'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Z', 'Wireframe'], ['\\', 'Hide or show both side panels'], ['Alt+1 / 2 / 3', 'Build, Check, Auton'], ['?', 'This list']]]];
@@ -538,9 +553,9 @@ function startPlace(i) {
   if (L.kind === 'plastic') { setTool('sketch'); return; }
   place = { p: { kind: L.kind, params: structuredClone(L.params) }, name: L.name, yaw: 0, tilt: 0, pose: null };
   place.ghost = ghostOf(place.p); place.ghost.visible = false; scene.add(place.ghost);
-  hint(`Placing ${L.name}: click to drop it. R turns it, T stands it up, [ and ] change length, Shift-click places another, Esc stops.`);
+  hint(`Placing ${L.name}: the ghost shows where it lands and the green screws what bolts. Click to drop. R turns it, T stands it up, Tab picks another fit, [ ] change length, Alt places it exactly, Esc stops.`);
 }
-function rebuildGhost() { if (!place) return; scene.remove(place.ghost); place.ghost.material.dispose(); place.ghost = ghostOf(place.p); scene.add(place.ghost); }
+function rebuildGhost() { if (!place) return; scene.remove(place.ghost); place.ghost.material.dispose(); place.ghost = ghostOf(place.p); scene.add(place.ghost); if (place.tmp) { sync(); place.key = null; } placeMove(place.lastE); }
 function placePose(h, e) {
   const n = h ? h.n.clone() : new V(0, 1, 0), point = h ? h.point.clone() : groundPoint(e);
   if (!point) return null;
@@ -562,18 +577,35 @@ function placePose(h, e) {
   if (axial) lift = axialLift(place.p.kind, lift, n);
   return { pos: latticeSnap(h, point).add(n.multiplyScalar(lift)), quat: Q };
 }
+// While placing, an invisible stand-in part (TMP) sits in the model so the snap and the bolts are worked out exactly as
+// they will be on the click. The see-through ghost shows where it lands.
 function placeMove(e) {
-  const pose = placePose(pick(e), e); place.pose = pose;
-  if (!pose) { place.ghost.visible = false; return; }
-  place.ghost.visible = true; place.ghost.position.copy(pose.pos); place.ghost.quaternion.copy(pose.quat);
+  if (!e) return;
+  place.lastE = e;
+  const h = pick(e), pose = placePose(h, e); place.pose = pose; place.hitPt = h?.point || null;
+  if (!pose) { place.ghost.visible = false; clearPreview(); return; }
+  place.ghost.visible = true;
+  if (place.comp) { place.ghost.position.copy(pose.pos); place.ghost.quaternion.copy(pose.quat); return; }
+  if (!place.tmp) { place.tmp = { id: TMP, kind: place.p.kind, params: place.p.params, pos: [0, 0, 0], quat: [0, 0, 0, 1], name: place.name }; parts.push(place.tmp); sync(); }
+  place.tmp.pos = pose.pos.toArray(); place.tmp.quat = pose.quat.toArray(); syncParts([place.tmp]);
+  dropPreview(place, [TMP], e);
+  place.ghost.position.fromArray(place.tmp.pos); place.ghost.quaternion.fromArray(place.tmp.quat);
+  place.ghost.material.emissive.setHex(place.cur?.bad ? 0xe5484d : 0x4c8dff);
+}
+function dropTmp() {
+  if (place?.tmp) { parts = parts.filter(p => p.id !== TMP); place.tmp = null; place.key = null; sync(); }
+  clearPreview();
 }
 function placeCommit(keep) {
   if (!place?.pose) return;
   if (place.comp) return insertCommit(keep);
-  const p = { id: uid(), kind: place.p.kind, params: structuredClone(place.p.params), pos: place.pose.pos.toArray().map(r4), quat: place.pose.quat.toArray(), name: uniqueName(place.name), mass: null };
+  const t = place.tmp, nest = place.cur?.nest;
+  const pos = t ? [...t.pos] : place.pose.pos.toArray(), quat = t ? [...t.quat] : place.pose.quat.toArray();
+  dropTmp();
+  const p = { id: uid(), kind: place.p.kind, params: structuredClone(place.p.params), pos: pos.map(r4), quat, name: uniqueName(place.name), mass: null, ...(nest ? { nest: 1 } : {}) };
   act(() => parts.push(p));
   if (!keep) { cancelModes(); select([p.id]); }
-  afterDrop([p.id]);
+  afterDrop([p.id], '', { noSeat: true });
 }
 function placeLength(d) {
   const pr = place.p.params;
@@ -647,30 +679,37 @@ function boltClick(h) {
 // Metal is modelled as its thin plates (floor, walls, lips). A part dropped into another, or just short of it, is
 // moved the least distance that leaves a plate lying flat on a plate of the other part, with the hole grids lined up
 // and nothing passing through anything. Then auto-bolt can screw the overlap.
-function platesOf(p, shrink = 0) {
+function platesOf(p, shrink = 0, inPlane = shrink) {   // shrink: off the thickness; inPlane: off the length and width
   const m = meshes.get(p.id); if (!m) return [];
   m.updateMatrixWorld();
   const R = new THREE.Matrix3().setFromMatrix4(m.matrixWorld), o = P.latticeOffset(p.kind);
   return P.holePlates(p).map((pl, i) => {
     const c = new V((pl.b.x[0] + pl.b.x[1]) / 2, (pl.b.y[0] + pl.b.y[1]) / 2, (pl.b.z[0] + pl.b.z[1]) / 2);
-    const h = new V((pl.b.x[1] - pl.b.x[0]) / 2, (pl.b.y[1] - pl.b.y[0]) / 2, (pl.b.z[1] - pl.b.z[0]) / 2).subScalar(shrink).max(new V(1e-4, 1e-4, 1e-4));
+    const h = new V((pl.b.x[1] - pl.b.x[0]) / 2, (pl.b.y[1] - pl.b.y[0]) / 2, (pl.b.z[1] - pl.b.z[0]) / 2);
+    for (const a of ['x', 'y', 'z']) h[a] = Math.max(1e-4, h[a] - (a === pl.axis ? shrink : inPlane));
     const n = new V(pl.axis === 'x' ? 1 : 0, pl.axis === 'y' ? 1 : 0, pl.axis === 'z' ? 1 : 0).transformDirection(m.matrixWorld);
     const hole = new V(o.x, o.y, o.z); hole[pl.axis] = c[pl.axis];
     return { p, pl, m, n, ob: new OBB(c.clone().applyMatrix4(m.matrixWorld), h, R.clone()), hole: hole.applyMatrix4(m.matrixWorld), key: p.id + ':' + i };
   });
 }
-function seatFind(ids) {
+// Every flush spot for the moved parts as they are turned now, best (shortest move) first.
+// Each is { T, d, nest, on }: the move, its length, whether it nests inside a channel, and the part it sits against.
+function seatCands(ids) {
   const set = new Set(ids), moved = parts.filter(p => set.has(p.id) && !P.isHardware(p.kind) && P.holePlates(p).length);
-  if (!moved.length) return 0;
+  const none = { overlapping: false, list: [] };
+  if (!moved.length) return none;
   const others = parts.filter(p => !set.has(p.id) && !p.hidden && p.kind !== 'string' && !P.isHardware(p.kind) && P.holePlates(p).length && meshes.get(p.id)?.visible);
-  const mine = moved.flatMap(p => platesOf(p, 0.012)), theirs = others.flatMap(p => platesOf(p, 0.012));
+  const mine = moved.flatMap(p => platesOf(p, 0.012, 0.05)), theirs = others.flatMap(p => platesOf(p, 0.012, 0.05));
   const mineF = moved.flatMap(p => platesOf(p)), near = theirs.filter(b => mine.some(a => a.ob.center.distanceTo(b.ob.center) < a.ob.halfSize.length() + b.ob.halfSize.length() + 1.8));
-  if (!near.length) return 0;
-  const hits = T => { for (const a of mine) { const oa = a.ob.clone(); oa.center.add(T); for (const b of near) if (oa.intersectsOBB(b.ob)) return true; } return false; };
+  if (!near.length) return none;
+  // nested: walls of one channel lying in the plane of the other's walls (a channel nested in a channel) are allowed when lenient
+  const hits = (T, nest, cnt) => { for (const a of mine) { const oa = a.ob.clone(); oa.center.add(T); for (const b of near) {
+    if (nest && Math.abs(a.n.dot(b.n)) > 0.995 && Math.abs(oa.center.clone().sub(b.ob.center).dot(b.n)) < 0.012) { if (cnt && oa.intersectsOBB(b.ob)) cnt.n++; continue; }
+    if (oa.intersectsOBB(b.ob)) return true; } } return false; };
   const overlapping = hits(new V());
   const span = (ob, n) => { const e = ob.rotation.elements, r = Math.abs(n.x * e[0] + n.y * e[1] + n.z * e[2]) * ob.halfSize.x + Math.abs(n.x * e[3] + n.y * e[4] + n.z * e[5]) * ob.halfSize.y + Math.abs(n.x * e[6] + n.y * e[7] + n.z * e[8]) * ob.halfSize.z, c = ob.center.dot(n); return [c - r, c + r]; };
   const thFull = new Map(others.flatMap(p => platesOf(p)).map(x => [x.key, x]));
-  let best = null;
+  const list = [];
   for (const a of mineF) for (const b of near) {
     const n = b.n; if (Math.abs(a.n.dot(n)) < 0.995) continue;
     const bf = thFull.get(b.key); if (!bf) continue;
@@ -684,34 +723,126 @@ function seatFind(ids) {
       const inv = bf.m.matrixWorld.clone().invert(), lp = a.hole.clone().add(T).applyMatrix4(inv), o = P.latticeOffset(bf.p.kind), fix = new V();
       for (const ax of ['x', 'y', 'z']) if (ax !== bf.pl.axis) fix[ax] = Math.round((lp[ax] - o[ax]) / P.PITCH) * P.PITCH + o[ax] - lp[ax];
       const fl = fix.length(); if (fl > 1e-6) T.add(fix.transformDirection(bf.m.matrixWorld).multiplyScalar(fl));
-      const d = T.length(); if (d > (overlapping ? 1.6 : 0.4) || (best && d >= best.d)) continue;
-      if (!hits(T)) best = { T, d };
+      const d = T.length(); if (d > (overlapping ? 1.6 : 0.4) || list.some(c => c.T.distanceTo(T) < 0.03)) continue;
+      if (!hits(T)) list.push({ T, d, score: d, on: bf.p });
+      else if (overlapping) {   // nesting: the more walls lie in line with the other channel's walls, the better
+        const cnt = { n: 0 };
+        if (!hits(T, true, cnt)) list.push({ T, d, score: d + 0.03 - 0.08 * Math.min(2, cnt.n), nest: true, on: bf.p });
+      }
     }
   }
-  return best || (overlapping ? -1 : 0);
+  // the proper nest: a channel inside an identical channel, walls in line, its floor resting on the other's floor
+  if (overlapping) for (const pa of moved) for (const pb of others) {
+    if (pa.kind !== 'channel' || pb.kind !== 'channel' || +pa.params.across !== +pb.params.across) continue;
+    const ma = meshes.get(pa.id).matrixWorld, mb = meshes.get(pb.id).matrixWorld, ax = (m, i) => new V().setFromMatrixColumn(m, i).normalize();
+    if (ax(ma, 2).dot(ax(mb, 2)) < 0.999 || Math.abs(ax(ma, 0).dot(ax(mb, 0))) < 0.999) continue;
+    const inv = mb.clone().invert(), toB = inv.clone().multiply(ma), ga = meshes.get(pa.id).geometry, gb = meshes.get(pb.id).geometry;
+    ga.computeBoundingBox(); gb.computeBoundingBox();
+    const A = ga.boundingBox.clone().applyMatrix4(toB), B = gb.boundingBox, o = new V().applyMatrix4(toB), t = P.MAT[pb.params.mat]?.t || 0.04;
+    if (A.max.x < B.min.x || A.min.x > B.max.x) continue;   // must overlap along the length
+    const dl = new V(Math.round(o.x / P.PITCH) * P.PITCH - o.x, (B.min.y + B.max.y - A.min.y - A.max.y) / 2, B.min.z + t - A.min.z);
+    const T = dl.applyMatrix3(new THREE.Matrix3().setFromMatrix4(mb)), d = T.length();
+    if (d > 1.6 || list.some(c => c.T.distanceTo(T) < 0.03)) continue;
+    if (!hits(T, true)) list.push({ T, d, score: d - 0.2, nest: true, on: pb });
+  }
+  list.sort((x, y) => x.score - y.score);
+  return { overlapping, list };
 }
-let seatFlip = false;
+// Move only these parts' meshes (cheaper than a full sync while dragging).
+function syncParts(list) {
+  for (const p of list) { const m = meshes.get(p.id); if (!m) { sync(); return; } m.position.fromArray(p.pos); m.quaternion.fromArray(p.quat); m.updateMatrixWorld(); }
+}
+// Ways to drop the moved parts here: flush spots as they are turned, then turned over. Best first.
+function seatOptions(ids) {
+  const set = new Set(ids), moved = parts.filter(p => set.has(p.id) && !P.isHardware(p.kind) && P.holePlates(p).length);
+  if (!moved.length) return { overlapping: false, opts: [] };
+  const group = parts.filter(p => set.has(p.id));
+  const r = seatCands(ids), opts = [...r.list];
+  if (r.overlapping) {
+    const prim = moved[moved.length - 1], q0 = new THREE.Quaternion(...prim.quat), c = new THREE.Box3().setFromObject(meshes.get(prim.id)).getCenter(new V());
+    const save = group.map(p => [p, [...p.pos], [...p.quat]]);
+    for (const ax of [new V(1, 0, 0), new V(0, 1, 0)]) {
+      const R = new THREE.Quaternion().setFromAxisAngle(ax.applyQuaternion(q0).normalize(), Math.PI);
+      for (const p of group) { p.pos = new V(...p.pos).sub(c).applyQuaternion(R).add(c).toArray(); p.quat = R.clone().multiply(new THREE.Quaternion(...p.quat)).toArray(); }
+      syncParts(group);
+      for (const o of seatCands(ids).list) opts.push({ ...o, R, c, flip: true, score: o.score + 0.5 });
+      for (const [p, a, b] of save) { p.pos = [...a]; p.quat = [...b]; }
+      syncParts(group);
+    }
+  }
+  opts.sort((x, y) => x.score - y.score);
+  return { overlapping: r.overlapping, opts };
+}
+// Put the group back at base and apply one option to it.
+function applyOpt(base, o) {
+  for (const [p, a, b] of base) { p.pos = [...a]; p.quat = [...b]; }
+  if (o && !o.asis) for (const [p] of base) {
+    let v = new V(...p.pos), q = new THREE.Quaternion(...p.quat);
+    if (o.R) { v = v.sub(o.c).applyQuaternion(o.R).add(o.c); q = o.R.clone().multiply(q); }
+    p.pos = v.add(o.T).toArray().map(r4); p.quat = q.toArray().map(x => Math.round(x * 1e6) / 1e6);
+  }
+  syncParts(base.map(x => x[0]));
+}
+let seatFlip = false, seatNest = false;
 function seatSel(ids) {
-  seatFlip = false;
+  seatFlip = seatNest = false;
   const set = new Set(ids), moved = parts.filter(p => set.has(p.id) && !P.isHardware(p.kind) && P.holePlates(p).length);
   if (!moved.length) return 0;
-  const all = new Set([...ids, ...hardwareOf(moved.map(p => p.id)).carry]), group = parts.filter(p => all.has(p.id));
-  const shift = T => { for (const p of group) p.pos = new V(...p.pos).add(T).toArray().map(r4); sync(); };
-  let r = seatFind(ids);
-  if (r && r !== -1) { if (r.d < 1e-3) return 0; shift(r.T); return r.d; }
-  if (r !== -1) return 0;
-  // no flush spot this way round: try the moved part turned over (open side down, or end for end)
-  const prim = moved[moved.length - 1], q0 = new THREE.Quaternion(...prim.quat), c = new THREE.Box3().setFromObject(meshes.get(prim.id)).getCenter(new V());
-  const save = group.map(p => [p, [...p.pos], [...p.quat]]);
-  for (const ax of [new V(1, 0, 0), new V(0, 1, 0)]) {
-    const R = new THREE.Quaternion().setFromAxisAngle(ax.applyQuaternion(q0).normalize(), Math.PI);
-    for (const p of group) { p.pos = new V(...p.pos).sub(c).applyQuaternion(R).add(c).toArray(); p.quat = R.clone().multiply(new THREE.Quaternion(...p.quat)).toArray().map(v => Math.round(v * 1e6) / 1e6); }
-    sync(); r = seatFind(ids);
-    if (r && r !== -1) { shift(r.T); seatFlip = true; return r.d + 0.001; }
-    for (const [p, a, b] of save) { p.pos = [...a]; p.quat = [...b]; }
-    sync();
+  const all = new Set([...ids, ...hardwareOf(moved.map(p => p.id)).carry]), base = parts.filter(p => all.has(p.id)).map(p => [p, [...p.pos], [...p.quat]]);
+  const r = seatOptions([...all]), o = r.opts[0];
+  if (!o) return r.overlapping ? -1 : 0;
+  for (const p of moved) { if (o.nest) p.nest = 1; else delete p.nest; }
+  if (o.d < 1e-3) return 0;
+  applyOpt(base, o); sync(); seatFlip = !!o.flip; seatNest = !!o.nest; return o.d;
+}
+
+/* ---------- drop preview: while placing or dragging, show where the part will land and what gets bolted ---------- */
+const prevG = new THREE.Group(); scene.add(prevG);
+function clearPreview() { for (const c of [...prevG.children]) { prevG.remove(c); c.traverse(o => o.material?.dispose()); } $('#snapchip').hidden = true; }
+// st: the place or grab state. ids: parts that move (already sitting at the raw spot under the cursor). e: the pointer event.
+function dropPreview(st, ids, e) {
+  const set = new Set(ids), group = parts.filter(p => set.has(p.id));
+  const base = group.map(p => [p, [...p.pos], [...p.quat]]);
+  const free = altHeld || !$('#autoS').checked;
+  const key = free + '|' + base.map(([, a, b]) => a.map(v => (+v).toFixed(3)) + b.map(v => (+v).toFixed(3))).join(';');
+  if (key !== st.key) {
+    st.key = key; st.opt = 0; st.bkey = null;
+    const r = free ? { overlapping: false, opts: [] } : seatOptions(ids);
+    st.opts = r.opts; st.bad = r.overlapping && !r.opts.length;
+    if (!r.overlapping && !st.opts.some(o => o.d < 1e-3)) st.opts.push({ asis: true, d: 0, T: new V() });
+    if (st.bad) st.opts = [{ asis: true, d: 0, T: new V(), bad: true }];
+    // prefer fits that stay under the cursor: dropped into a trough, it nests there rather than hopping outside
+    if (st.hitPt && st.opts.length > 1) {
+      for (const o of st.opts) {
+        applyOpt(base, o); const bb = new THREE.Box3(); for (const p of group) { const m = meshes.get(p.id); if (m) bb.expandByObject(m); }
+        o.rank = (o.score ?? o.d) + (bb.expandByScalar(0.15).containsPoint(st.hitPt) ? 0 : 1);
+      }
+      st.opts.sort((x, y) => x.rank - y.rank);
+    }
   }
-  return -1;
+  const o = st.opts[st.opt % st.opts.length]; st.cur = o;
+  applyOpt(base, o);
+  // what bolts in, as green ghost screws
+  const bkey = st.key + '#' + (st.opt % st.opts.length);
+  if (bkey !== st.bkey) {
+    st.bkey = bkey; clearPreview();
+    st.bolts = $('#autoB').checked && !free && !o.bad ? findBolts(set) : { added: [], screws: 0, pivots: 0 };
+    for (const q of st.bolts.added) if (q.kind === 'screw') { const g = ghostOf(q, 0x3fb86b); g.position.fromArray(q.pos); g.quaternion.fromArray(q.quat); prevG.add(g); }
+  }
+  // the label by the cursor
+  const b = st.bolts, n = st.opts.length, on = o.on?.name || '';
+  const bolt = b.screws ? `${b.screws} screw${b.screws > 1 ? 's' : ''}` : b.pivots ? '1 pivot (one hole lines up)' : '';
+  let txt, cls = '';
+  if (free) txt = 'Exact placement (Alt): no snap, no bolts';
+  else if (o.bad) { txt = 'Passes through another part. R turns it, Alt drops it anyway'; cls = 'bad'; }
+  else if (o.asis) txt = bolt ? `Touching · ${bolt}` : n > 1 ? 'Placed as it is' : '';
+  else txt = `${o.nest ? 'Nests inside' : o.flip ? 'Turned over, flush on' : 'Flush on'} ${on}${bolt ? ' · ' + bolt : ' · no holes line up'}`;
+  if (n > 1 && !free) txt += `<small>Tab: other fits (${st.opt % n + 1} of ${n})</small>`;
+  const chip = $('#snapchip');
+  if (!txt || !e) { chip.hidden = true; return; }
+  const r = vp.getBoundingClientRect();
+  chip.innerHTML = txt; chip.className = 'snapchip ' + cls; chip.hidden = false;
+  chip.style.left = Math.min(r.width - 260, e.clientX - r.left + 18) + 'px'; chip.style.top = Math.min(r.height - 60, e.clientY - r.top + 18) + 'px';
 }
 
 /* ---------- auto-bolt: find overlapping metal and bolt shared holes ---------- */
@@ -725,9 +856,15 @@ function autoBolt() {
 }
 const boltMsg = r => [r.screws ? `${r.screws} screw${r.screws > 1 ? 's' : ''}` : '', r.pivots ? `${r.pivots} pivot${r.pivots > 1 ? 's' : ''} (one shared hole)` : ''].filter(Boolean).join(' and ') + ' added';
 // Bolt parts right after they are dropped, joined or moved, if Auto-bolt is on. Same undo step as the move.
-function afterDrop(ids, pre = '') {
-  const sn = $('#autoS').checked ? seatSel(ids) : 0;
-  if (sn > 0) { changed(); pre += seatFlip ? 'Turned over and snapped flush. ' : 'Snapped flush. '; } else if (sn < 0) pre += 'These parts pass through each other and can\'t sit flush this way round: turn one over (T while placing, or the rotate tool). ';
+let altHeld = false;
+const rePreview = () => { if (place?.lastE) placeMove(place.lastE); else if (grab && !grab.pend && grab.lastE) grabMove(grab.lastE); };
+addEventListener('keydown', e => { if (e.key === 'Alt' && !altHeld) { altHeld = true; e.preventDefault(); rePreview(); } }, true);
+addEventListener('keyup', e => { if (e.key === 'Alt') { altHeld = false; rePreview(); } }, true);
+addEventListener('blur', () => { altHeld = false; });
+function afterDrop(ids, pre = '', o = {}) {
+  if (altHeld) { toast(pre + 'Placed exactly here (Alt held): not snapped or bolted.'); return; }
+  const sn = $('#autoS').checked && !o.noSeat ? seatSel(ids) : 0;
+  if (sn > 0) { changed(); pre += seatFlip ? 'Turned over and snapped flush. ' : seatNest ? 'Nested inside. ' : 'Snapped flush. '; } else if (sn < 0) pre += 'These parts pass through each other and can\'t sit flush this way round: turn one over (T while placing, or the rotate tool). ';
   if (!$('#autoB').checked) { if (pre) toast(pre.trim()); return; }
   const r = findBolts(new Set(ids));
   if (!r.added.length) { if (pre) toast(pre.trim()); return; }
@@ -868,7 +1005,7 @@ $('#qk').addEventListener('keydown', e => {
 $('#qlist').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $('#quick').hidden = true; startPlace(+b.dataset.i); } });
 
 function cancelModes() {
-  if (place) { scene.remove(place.ghost); place.ghost.traverse(o => o.material?.dispose()); place = null; }
+  if (place) { dropTmp(); scene.remove(place.ghost); place.ghost.traverse(o => o.material?.dispose()); place = null; }
   if (boltPrev) { scene.remove(boltPrev); boltPrev = null; }
   if (sketch) { scene.remove(sketch.g); sketch = null; $('#mlabel').hidden = true; }
   stringCancel();
@@ -960,9 +1097,10 @@ function drawOverlays() {
   const its = items();
   if (its.length) {
     const mp = A.massProps(its);
-    cogM.visible = showCog; cogM.position.copy(mp.cog);
+    const analyzing = !$('#pane-anal').hidden || mode === 'check';   // the balance ball and 18" box only while analysing, to keep building uncluttered
+    cogM.visible = showCog && analyzing; cogM.position.copy(mp.cog);
     const h = mp.cog.y - mp.box.min.y; cogM.userData.ln.geometry.setFromPoints([new V(), new V(0, -h, 0)]); cogM.userData.ln.computeLineDistances();
-    const c = mp.box.getCenter(new V()); boxM.position.set(c.x, mp.box.min.y + 9, c.z); boxM.visible = showBox;
+    const c = mp.box.getCenter(new V()); boxM.position.set(c.x, mp.box.min.y + 9, c.z); boxM.visible = showBox && analyzing;
     boxM.material.color.setHex(A.rules(its, mp).fits ? 0x3fb86b : 0xff5c5c);
   } else { cogM.visible = boxM.visible = false; }
   arrows.clear();
@@ -1031,6 +1169,7 @@ function setMode(m) {
   if (m === mode) return;
   mode = m;
   document.body.classList.remove('mode-build', 'mode-check', 'mode-auton'); document.body.classList.add('mode-' + m);
+  queueMicrotask(drawOverlays);
   $$('.modes button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === m));
   $$('#right .tabs button').forEach(b => b.hidden = !b.dataset.modes.split(' ').includes(m));
   $('#auton').hidden = m !== 'auton';
@@ -1342,6 +1481,7 @@ function openTab(side, name) {
   $$(`${root} .tabs button`).forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
   $$(`${root} .pane`).forEach(p => p.hidden = p.id !== 'pane-' + name);
   if (side === 'right') {
+    queueMicrotask(drawOverlays);
     if (name !== 'build' && buildStep >= 0) { buildStep = -1; sync(); }
     if (name === 'build') renderBuild();
     if (name === 'check') renderCheck();
@@ -1822,9 +1962,15 @@ addEventListener('keydown', e => {
   if (mode === 'auton') return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (k === '\\' && !mod) { togglePanel('both'); return; }
+  if (grab && !grab.pend && !mod) {
+    if (k === 'escape') { cancelGrab(); return; }
+    if (k === 'tab') { e.preventDefault(); if (grab.opts?.length > 1) { grab.opt = (grab.opt + 1) % grab.opts.length; grabMove(grab.lastE); } return; }
+    if (k === 'r') { grab.yaw = ((grab.yaw || 0) + (e.shiftKey ? 3 : 1)) % 4; grabMove(grab.lastE); return; }
+  }
   if (place && !mod) {
-    if (k === 'r') { place.yaw = (place.yaw + (e.shiftKey ? 3 : 1)) % 4; return; }
-    if (k === 't') { place.tilt = (place.tilt + 1) % 4; return; }
+    if (k === 'r') { place.yaw = (place.yaw + (e.shiftKey ? 3 : 1)) % 4; placeMove(place.lastE); return; }
+    if (k === 't') { place.tilt = (place.tilt + 1) % 4; placeMove(place.lastE); return; }
+    if (k === 'tab') { e.preventDefault(); if (place.opts?.length > 1) { place.opt = (place.opt + 1) % place.opts.length; placeMove(place.lastE); } return; }
     if ((k === '[' || k === ']') && !place.comp) { placeLength((k === ']' ? 1 : -1) * (e.shiftKey ? 5 : 1)); return; }
     if (k === 'escape') { cancelModes(); return; }
   }
@@ -1843,7 +1989,7 @@ addEventListener('keydown', e => {
   if (!mod && (k === '[' || k === ']' || k === '{' || k === '}')) { changeLength((k === ']' || k === '}' ? 1 : -1) * (e.shiftKey ? 5 : 1)); return; }
   if (!mod && k === 'b') { if (e.shiftKey) autoBolt(); else setTool('bolt'); return; }
   if (!mod && k === 'v') { setTool('pivot'); return; }
-  if (!mod && !e.altKey) { const name = QUICK[(e.shiftKey ? 'Shift+' : '') + k]; if (name) { const i = P.LIB.findIndex(l => l.name === name); if (i >= 0) { startPlace(i); hint(`Placing ${name}: click to drop it. R turns it, T stands it up, [ and ] change length, Esc stops.`); } return; } }
+  if (!mod && !e.altKey) { const name = QUICK[(e.shiftKey ? 'Shift+' : '') + k]; if (name) { const i = P.LIB.findIndex(l => l.name === name); if (i >= 0) { startPlace(i); } return; } }
   if (!mod && e.key === '?') { openKeys(); return; }
   if (!mod && k === 'p') { setTool('sketch'); return; }
   if (!mod && k === 's') { setTool('string'); return; }
@@ -2009,13 +2155,12 @@ $('#upbar').onclick = e => { if (e.target.closest('[data-up]')) updateGroups(gro
 // A small picture of the design for the home screen and the library.
 function snapThumb() {
   if (!curD || canvas.width < 20) return;
-  const vis = parts.filter(p => !p.hidden && p.kind !== 'string'); if (!vis.length) { PR.setThumb(curD, ''); return; }
+  const vis = parts.filter(p => !p.hidden && p.kind !== 'string' && p.id !== TMP); if (!vis.length) { PR.setThumb(curD, ''); return; }
   const box = new THREE.Box3(); for (const p of vis) { const m = meshes.get(p.id); if (m) box.expandByObject(m); }
   const W = 320, H = 200, sw = canvas.width, sh = canvas.height; let cw = sw, ch = sw * H / W; if (ch > sh) { ch = sh; cw = sh * W / H; }
   const c = new THREE.PerspectiveCamera(30, sw / sh, 0.1, 3000), ctr = box.getCenter(new V()), rad = Math.max(1, box.getSize(new V()).length() / 2);
   c.position.copy(ctr).add(new V(1, 0.75, 1.25).normalize().multiplyScalar(rad / Math.sin(THREE.MathUtils.degToRad(15)) * sh / ch * 0.95)); c.lookAt(ctr);
-  const hide = [grid1, grid2, overlay, feaG, tc, pivot].filter(o => o.visible); hide.forEach(o => o.visible = false);
-  const gh = place?.ghost; if (gh) gh.visible = false;
+  const hide = [grid1, grid2, overlay, feaG, tc, pivot, prevG, place?.ghost, boltPrev].filter(o => o?.visible); hide.forEach(o => o.visible = false);   // restored below
   renderer.render(scene, c);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
   const gr = g.createRadialGradient(W / 2, H * 0.4, 10, W / 2, H / 2, W * 0.7); gr.addColorStop(0, '#3a3e46'); gr.addColorStop(1, '#202226'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
@@ -2125,4 +2270,4 @@ setTimeout(makeThumbs, 50);
   for (let i = 0; i < rest.length; i += 8) { const b = rest.slice(i, i + 8); await Promise.all(b.map(get)); makeThumbs(b.map(idx)); }
   sync();
 })();
-window.__vexsim = { fourbar: () => CMDS.fourbar(), CMDS, get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO, get groups() { return groups; }, get sel() { return sel; }, PR, hdlG, changed: () => changed(), afterDrop: (ids) => afterDrop(ids), seatSel: ids => seatSel(ids) };
+window.__vexsim = { fourbar: () => CMDS.fourbar(), CMDS, get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO, get groups() { return groups; }, get sel() { return sel; }, PR, hdlG, get place() { return place; }, get grab() { return grab; }, changed: () => changed(), afterDrop: (ids) => afterDrop(ids), seatSel: ids => seatSel(ids) };

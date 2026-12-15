@@ -20,7 +20,8 @@ A 3D workspace in the browser for designing VEX robots, checking them with engin
 - **Drag to attach**: drag a selected part onto another part and it lands flush on that face, on the nearest holes, then bolts.
 - **Mounts in holes**: motors, gears, sprockets, wheels, pulleys, shafts, standoffs, spacers and collars dropped on a face stand on it with their axis through the nearest hole (a motor's face sits on the plate, a shaft passes through it). Dropped on a shaft or gear, they go onto its axis. T while placing lays them down instead.
 - **Panels**: hide the library or properties panel with the arrow buttons at the viewport edges, or both with \\. Drag a panel's edge to resize it (double-click resets). Section headings in the right panel fold away, and stay folded.
-- **Snap to fit**: drop or move a part into another and it moves out the shortest way to sit flush on it, holes lined up, turning it over if that is the only way the two can bolt. Then Auto-bolt screws the overlap. Shift+B on a selection snaps it and bolts it. Turn it off with the Snap to fit box under the viewport.
+- **See it before you drop it**: while you place or drag a part, a see-through copy shows exactly where it will land, green screws show what will bolt, and a label by the cursor says how it fits ("Nests inside Rail · 2 screws", "Flush on", "Turned over"). Tab shows the other ways it can fit, R turns it, and holding Alt drops it exactly where the cursor is, with no snap or screws.
+- **Snap to fit**: a part dropped into another moves out the shortest way to sit flush on it with the holes lined up. A channel dropped into a channel of the same size nests inside it, floor on floor. A post stands inside a channel's trough against its walls. Channels that cross turn over to stack when that is the only way they can bolt. Shift+B on a selection snaps it and bolts it. Turn it off with the Snap to fit box under the viewport.
 - **Auto-bolt on drop**: lay one part over another and the screws go in by themselves. Two or more shared holes lock the parts together; a single shared hole becomes a pivot (shoulder screw) they turn on. Drag a part away and its screws come out. Turn it off with the Auto-bolt box under the viewport.
 - **String tool** (S): click holes or faces to run rope or rubber bands (#32, #64, #117B) between points. Properties shows the length, and for bands the stretch and pull.
 - Measure tool, mirror across the centre line, duplicate, arrays, hide/show, outliner, undo/redo, orthographic and wireframe views.
@@ -37,7 +38,7 @@ A 3D workspace in the browser for designing VEX robots, checking them with engin
 - Examples on the home screen: starter robot, four-bar lift, slide lift (rack and pinion), cascade lift (two stages, winch and rope) and pneumatic claw.
 
 **Analyze**
-- **Balance**: total mass, centre of gravity (yellow ball), tip-over angle in each direction, 18" size box, and motor wattage against the 88 W limit.
+- **Balance**: total mass, centre of gravity (yellow ball), tip-over angle in each direction, 18" size box, and motor wattage against the 88 W limit. The ball and box show only in Analyze and Check, so they stay out of the way while you build.
 - **Stress**: a 3D frame solver (direct stiffness method, 6 degrees of freedom per node). Structural parts become beam elements with their real cross-section, parts that touch are joined by #8-32 screw joints, and wheels on the ground hold the robot up. Choose a gravity multiplier (1 g up to 5 g crash) and add forces with the Force tool. Parts are coloured by safety factor, with the bent shape drawn exaggerated. Screw joints are checked for screw strength and for hole tear-out in thin aluminium.
 - **Drive and friction**: top speed, time to cross the field, pushing force, and whether the wheels slip or the motors stall first. It uses wheel grip (μ), rolling drag and gear efficiency, plots force against speed, and explains how to measure μ on a field tile.
 - **Arm**: holding torque as a percentage of stall, pivot friction, and time to swing 90°. Meshing gears are detected from the model.
@@ -78,7 +79,8 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 | Add a part | Click it in the library (or Space and type), then click where it goes |
 | Move a part onto another | Select it, then drag it onto the other part |
 | Hide side panels | \\ (both), or the arrow buttons at the viewport edges |
-| While placing | R turn, T stand up, [ ] shorter/longer (Shift: 5 holes), Shift-click keep placing, Esc stop |
+| While placing | R turn, T stand up, Tab other fits, Alt exact (no snap), [ ] shorter/longer (Shift: 5 holes), Shift-click keep placing, Esc stop |
+| Drag a selected part | drops it onto the face under the cursor; R turns it, Tab other fits, Alt exact, Esc cancels |
 | Quick parts | C channel, A angle, D standoff, N spacer, K collar, T shaft, O omni wheel, Y gear, U motor |
 | Quick parts (Shift) | Shift+S slide rail, Shift+T slide truck, Shift+G rack, Shift+P cylinder, Shift+F flat bar, Shift+C 5-wide channel, Shift+W pulley |
 | Bolt one hole / pivot bolt | B / V, then click a hole (screw length picked from the stack) |
