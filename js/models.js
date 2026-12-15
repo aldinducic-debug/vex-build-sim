@@ -8,11 +8,16 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 export const manifest = {};
 const pending = new Map();
 
+// Served next to the page when run from the repo; otherwise straight from the public GitHub repo via jsDelivr.
+const BASES = ['models/', 'https://cdn.jsdelivr.net/gh/aldinducic-debug/vex-build-sim@main/models/'];
+let base = BASES[0];
 export async function loadManifest() {
-  try { Object.assign(manifest, await (await fetch('models/manifest.json')).json()); } catch { /* no models: procedural parts only */ }
+  for (const b of BASES) {
+    try { const r = await fetch(b + 'manifest.json'); if (!r.ok) continue; Object.assign(manifest, await r.json()); base = b; break; } catch { /* try the next place */ }
+  }
   return manifest;
 }
-const url = name => 'models/' + name.split('/').map(encodeURIComponent).join('/') + '.glb';
+const url = name => base + name.split('/').map(encodeURIComponent).join('/') + '.glb';
 
 // One geometry per model: float positions and normals, a colour per vertex from each material, inches.
 export function loadModel(name) {
