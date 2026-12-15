@@ -4,11 +4,11 @@
 // moves every body that follows, step by step, until something hits, the linkage locks, or a string goes tight.
 import * as THREE from 'three';
 import { OBB } from 'three/addons/math/OBB.js';
-import { KINDS, holePlates, holeOk, partMass, STRINGS, gearPitchRadius } from './parts.js';
+import { KINDS, holePlates, holeOk, partMass, STRINGS, gearPitchRadius, RACK_PITCH_Z, cylEnd } from './parts.js';
 
 const V = THREE.Vector3, Q = THREE.Quaternion, G0 = 9.81, IN = 0.0254;
 const HW = new Set(['screw', 'nut', 'spacer', 'collar', 'string']);
-const SPIN = new Set(['gear', 'wheel']);                       // lock onto a square shaft
+const SPIN = new Set(['gear', 'wheel', 'sprocket']);                       // lock onto a square shaft
 const STALL = { 100: 2.1, 200: 1.05, 600: 0.35 };              // N·m at the motor output
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const axisX = m => new V(1, 0, 0).transformDirection(m).normalize();
@@ -45,8 +45,8 @@ export function pierced(sc, solids) {
 }
 
 /* ---------- build the mechanism from the model ---------- */
-export function build(items, A) {
-  const solids = items.filter(i => !HW.has(i.p.kind));
+export function build(items, A, extra = {}) {
+  const solids = items.filter(i => !HW.has(i.p.kind) && i.p.kind !== 'cylinder');
   const k = new Map(solids.map((s, i) => [s.p.id, i]));
   const par = solids.map((_, i) => i), why = [];
   const find = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
@@ -67,7 +67,7 @@ export function build(items, A) {
     for (const t of solids) {
       if (t === sh || !so.intersectsOBB(obb.get(t.p.id))) continue;
       const c = new V().setFromMatrixPosition(t.m), along = Math.max(0, Math.min(len, c.clone().sub(o).dot(d)));
-      if (SPIN.has(t.p.kind)) union(sh, t, `${t.p.name} is locked on ${sh.p.name}`);
+      if (SPIN.has(t.p.kind) || t.p.params.onShaft === 'lock') union(sh, t, SPIN.has(t.p.kind) ? `${t.p.name} is locked on ${sh.p.name}` : `${t.p.name} is set to turn with ${sh.p.name}`);
       else if (t.p.kind === 'motor') drivers.push({ motor: t, shaft: sh, axis: d.clone(), p: o.clone().addScaledVector(d, along) });
       else if (t.p.kind !== 'shaft') hinges.push({ a: sh, b: t, p: o.clone().addScaledVector(d, along), axis: d.clone(), src: sh.p.id });
     }
@@ -81,12 +81,35 @@ export function build(items, A) {
     }
     return false;
   };
+  // sliding joints: a slide truck riding on a rail
+  const sliders = [], skip = new Set(), pk = (a, b) => [a.p.id, b.p.id].sort().join('|');
+  for (const tr of solids.filter(s => s.p.kind === 'truck')) for (const rl of solids.filter(s => s.p.kind === 'rail')) {
+    const u = axisX(rl.m); if (Math.abs(axisX(tr.m).dot(u)) < 0.98 || !obb.get(tr.p.id).intersectsOBB(obb.get(rl.p.id))) continue;
+    const c = obb.get(tr.p.id).center.clone(), o = new V().setFromMatrixPosition(rl.m), along = c.clone().sub(o).dot(u);
+    if (c.clone().sub(o).addScaledVector(u, -along).length() > 0.8) continue;
+    const [x0, x1] = KINDS.rail.extent(rl.p.params);
+    sliders.push({ a: rl, b: tr, p: c, axis: u.clone(), lo: x0 + 1 - along, hi: x1 - 1 - along }); skip.add(pk(tr, rl));
+  }
+  // rack and pinion: a gear whose pitch circle touches a rack's pitch line
+  const racks = [];
+  for (const rk of solids.filter(s => s.p.kind === 'rack')) for (const g of solids.filter(s => s.p.kind === 'gear')) {
+    const u = axisX(rk.m), ga = axisX(g.m), w = new V(0, 1, 0).transformDirection(rk.m);
+    if (Math.abs(u.dot(ga)) > 0.05 || Math.abs(w.dot(ga)) < 0.95) continue;
+    const pl = new V(1, 0, RACK_PITCH_Z).applyMatrix4(rk.m), gc = new V().setFromMatrixPosition(g.m), rel = gc.clone().sub(pl), along = rel.dot(u), ax = rel.dot(ga);
+    const [x0, x1] = KINDS.rack.extent(rk.p.params), r = gearPitchRadius(g.p.params.teeth);
+    if (along < x0 - 1.2 || along > x1 - 1 + 0.2 || Math.abs(ax) > 0.4) continue;
+    const radial = rel.clone().addScaledVector(u, -along).addScaledVector(ga, -ax);
+    if (Math.abs(radial.length() - r) > 0.12) continue;
+    const n = radial.clone().negate().normalize();   // gear centre → rack
+    const xa = 1 + along;   // where the pinion sits along the rack (rack's own x)
+    racks.push({ g, rk, u: u.clone(), ax: ga.clone(), k: r * new V().crossVectors(ga, n).dot(u), pr: pl.clone().addScaledVector(u, along), lo: xa - x1 + 0.1, hi: xa - x0 - 0.1 }); skip.add(pk(g, rk));
+  }
   const meshPairs = A.gearMeshes(items).map(m => [m.a.id, m.b.id].sort().join('|'));
   const late = [];
   for (let i = 0; i < solids.length; i++) for (let j = i + 1; j < solids.length; j++) {
     const a = solids[i], b = solids[j];
     if (a.p.kind === 'shaft' || b.p.kind === 'shaft') continue;
-    if (meshPairs.includes([a.p.id, b.p.id].sort().join('|'))) continue;
+    if (meshPairs.includes([a.p.id, b.p.id].sort().join('|')) || skip.has(pk(a, b))) continue;
     if (!obb.get(a.p.id).intersectsOBB(obb.get(b.p.id))) continue;
     const sa = SPIN.has(a.p.kind), sb = SPIN.has(b.p.kind), ma = a.p.kind === 'motor', mb = b.p.kind === 'motor';
     if (sa || sb) { if (!(sa && sb) && !ma && !mb) late.push([a, b]); continue; }   // gears and wheels join only through their shaft
@@ -103,7 +126,7 @@ export function build(items, A) {
   // a motor drives whatever its shaft passes through, except the frame (which holds the shaft in bearings)
   for (const d of drivers) for (const h of hinges) {
     const other = h.a === d.shaft ? h.b : h.b === d.shaft ? h.a : null;
-    if (other && bodyOf(other) !== ground && bodyOf(other) !== bodyOf(d.motor)) union(other, d.shaft, `${other.p.name} is on the motor shaft ${d.shaft.p.name}`);
+    if (other && other.p.params.onShaft !== 'free' && bodyOf(other) !== ground && bodyOf(other) !== bodyOf(d.motor)) union(other, d.shaft, `${other.p.name} is on the motor shaft ${d.shaft.p.name}`);
   }
   // a part held only by one shaft would just flop around: on a square shaft it's locked on (insert or screwed to a gear)
   for (let pass = 0; pass < 3; pass++) {
@@ -114,6 +137,7 @@ export function build(items, A) {
       const sh = solids.find(s => s.p.id === hs[0].src);
       if (!sh || sh.p.kind !== 'shaft' || bodyOf(sh) === b || bodyOf(sh) === ground) continue;
       const part = solids.find(s => bodyOf(s) === b);
+      if (solids.some(s => bodyOf(s) === b && s.p.params.onShaft === 'free')) continue;
       if (part) union(part, sh, `${part.p.name} is held only by ${sh.p.name}, so it turns with it`);
     }
   }
@@ -133,8 +157,29 @@ export function build(items, A) {
     const ga = solids.find(s => s.p.id === m.a.id), gb = solids.find(s => s.p.id === m.b.id);
     return { A: bodyOf(ga), B: bodyOf(gb), ta: m.ta, tb: m.tb, axA: axisX(ga.m), axB: axisX(gb.m), pa: new V().setFromMatrixPosition(ga.m), pb: new V().setFromMatrixPosition(gb.m) };
   }).filter(g => g.A !== g.B);
-  const D = drivers.map(d => ({ ...d, A: bodyOf(d.motor), B: bodyOf(d.shaft) }));
-  return { bodies, ground, hinges: J, gears, drivers: D, rider, bodyOf, why, solids, partBody: new Map(solids.map(s => [s.p.id, bodyOf(s)])) };
+  // chain: sprockets it runs round turn the same way, in tooth ratio
+  for (const ids of extra.chains || []) {
+    const sp = ids.map(id => solids.find(s => s.p.id === id)).filter(s => s && s.p.kind === 'sprocket').filter((s, i, a) => a.indexOf(s) === i);
+    for (let i = 1; i < sp.length; i++) {
+      const a = sp[0], b = sp[i]; if (bodyOf(a) === bodyOf(b)) continue;
+      gears.push({ A: bodyOf(a), B: bodyOf(b), ta: +a.p.params.teeth, tb: +b.p.params.teeth, axA: axisX(a.m), axB: axisX(b.m), pa: new V().setFromMatrixPosition(a.m), pb: new V().setFromMatrixPosition(b.m), chain: true });
+    }
+  }
+  const D = drivers.map(d => ({ ...d, type: 'motor', A: bodyOf(d.motor), B: bodyOf(d.shaft) }));
+  const S = sliders.map(x => ({ ...x, A: bodyOf(x.a), B: bodyOf(x.b) })).filter(x => x.A !== x.B);
+  const R = racks.map(x => ({ ...x, A: bodyOf(x.g), B: bodyOf(x.rk) })).filter(x => x.A !== x.B);
+  // pneumatic cylinders push between the part at the barrel end and the part at the rod end
+  const pistons = [];
+  for (const cy of items.filter(i => i.p.kind === 'cylinder')) {
+    const pa = new V().applyMatrix4(cy.m), pb = new V(cylEnd(cy.p.params), 0, 0).applyMatrix4(cy.m);
+    const near = (pt, not) => { let best = null, bd = 0.45; for (const s of solids) { if (not != null && bodyOf(s) === not) continue; const d = obb.get(s.p.id).clampPoint(pt, new V()).distanceTo(pt); if (d < bd) { bd = d; best = s; } } return best; };
+    const a = near(pa), b = a && near(pb, bodyOf(a));
+    if (a) rider.set(cy.p.id, bodyOf(a));
+    if (!a || !b) continue;
+    const st = +cy.p.params.stroke;
+    pistons.push({ type: 'piston', motor: cy, cyl: cy, A: bodyOf(a), B: bodyOf(b), pa, pb, L0: pa.distanceTo(pb), lo: cy.p.params.state === 'in' ? 0 : -st, hi: cy.p.params.state === 'in' ? st : 0, axis: pb.clone().sub(pa).normalize() });
+  }
+  return { bodies, ground, hinges: J, gears, drivers: D, pistons, sliders: S, racks: R, rider, bodyOf, why, solids, partBody: new Map(solids.map(s => [s.p.id, bodyOf(s)])) };
 }
 
 // The chain of connections that ties two parts' bodies together (to explain why something is stuck).
@@ -166,13 +211,14 @@ function relAngle(qa, qb, axis, u0) {
 
 // Sweep the mechanism with one motor. Returns frames (body poses) from one end of travel to the other.
 export function sweep(mech, driver, opts = {}) {
-  const { hinges, gears, ground } = mech;
+  const { hinges, gears, ground } = mech, piston = driver.type === 'piston', sliders = mech.sliders || [], racks = mech.racks || [];
   // bodies that can move: reachable from the driven body without passing through the frame
   const adj = new Map(); const link = (x, y) => { if (!adj.has(x)) adj.set(x, new Set()); adj.get(x).add(y); };
   for (const h of hinges) { link(h.A, h.B); link(h.B, h.A); }
-  for (const g of gears) { link(g.A, g.B); link(g.B, g.A); }
-  const moving = new Set(), q = [driver.B];
-  if (driver.B === ground) return { ok: false, reason: 'locked', frames: [] };
+  for (const g of [...gears, ...sliders, ...racks]) { link(g.A, g.B); link(g.B, g.A); }
+  if (piston) { link(driver.A, driver.B); link(driver.B, driver.A); }
+  const moving = new Set(), q = piston ? [driver.A, driver.B] : [driver.B];
+  if (piston ? driver.A === ground && driver.B === ground : driver.B === ground) return { ok: false, reason: 'locked', frames: [] };
   while (q.length) { const x = q.shift(); if (moving.has(x) || x === ground) continue; moving.add(x); for (const y of adj.get(x) || []) q.push(y); }
   const ids = [...moving], N = ids.length * 6, at = new Map(ids.map((b, i) => [b, i]));
   const pose = new Map(ids.map(b => [b, { q: new Q(), t: new V() }]));
@@ -180,8 +226,13 @@ export function sweep(mech, driver, opts = {}) {
   const xf = (b, p) => p.clone().applyQuaternion(P(b).q).add(P(b).t);
   const used = hinges.filter(h => moving.has(h.A) || moving.has(h.B));
   const carrier = body => { const h = used.find(h => (h.A === body || h.B === body)); return h ? (h.A === body ? h.B : h.A) : ground; };
-  const G = gears.filter(g => moving.has(g.A) || moving.has(g.B)).map(g => ({ ...g, cA: carrier(g.A), cB: carrier(g.B), uA: perp(g.axA), uB: perp(g.axB), s: Math.sign(g.axA.dot(g.axB)) || 1, phA: 0, phB: 0, rawA: 0, rawB: 0 }));
+  const G = gears.filter(g => moving.has(g.A) || moving.has(g.B)).map(g => ({ ...g, cA: carrier(g.A), cB: carrier(g.B), uA: perp(g.axA), uB: perp(g.axB), s: (g.chain ? -1 : 1) * (Math.sign(g.axA.dot(g.axB)) || 1), phA: 0, phB: 0, rawA: 0, rawB: 0 }));
   const du = perp(driver.axis);
+  const usedS = sliders.filter(x => moving.has(x.A) || moving.has(x.B));
+  const RK = racks.filter(x => moving.has(x.A) || moving.has(x.B)).map(x => ({ ...x, cA: carrier(x.A), uA: perp(x.ax), ph: 0, raw: 0 }));
+  const unxf = (b, p) => p.clone().sub(P(b).t).applyQuaternion(P(b).q.clone().invert());
+  const rackPh = (x, commit) => { const r = relAngle(P(x.cA).q, P(x.A).q, x.ax, x.uA), ph = x.ph + wrap(r - x.raw); if (commit) { x.ph = ph; x.raw = r; } return ph; };
+  const slid = x => xf(x.B, x.p).sub(xf(x.A, x.p)).dot(x.axis.clone().applyQuaternion(P(x.A).q));
   let target = 0;
   const gearPh = (g, commit) => {
     const rA = relAngle(P(g.cA).q, P(g.A).q, g.axA, g.uA), rB = relAngle(P(g.cB).q, P(g.B).q, g.axB, g.uB);
@@ -197,7 +248,13 @@ export function sweep(mech, driver, opts = {}) {
       const aa = h.axis.clone().applyQuaternion(P(h.A).q), ab = h.axis.clone().applyQuaternion(P(h.B).q), c = aa.cross(ab); r.push(c.x * W, c.y * W, c.z * W);
     }
     for (const g of G) { const [a, b] = gearPh(g, false); r.push((g.ta * a + g.s * g.tb * b) / Math.max(g.ta, g.tb) * W); }
-    r.push(wrap(relAngle(P(driver.A).q, P(driver.B).q, driver.axis, du) - target) * W);
+    for (const x of usedS) {
+      const ax = x.axis.clone().applyQuaternion(P(x.A).q), c = xf(x.B, x.p).sub(xf(x.A, x.p)).cross(ax); r.push(c.x, c.y, c.z);
+      const rel = P(x.A).q.clone().invert().multiply(P(x.B).q), sg = rel.w < 0 ? -2 * W : 2 * W; r.push(rel.x * sg, rel.y * sg, rel.z * sg);
+    }
+    for (const x of RK) r.push((unxf(x.cA, xf(x.B, x.pr)).sub(x.pr).dot(x.u) - x.k * rackPh(x, false)));
+    if (piston) r.push(xf(driver.B, driver.pb).distanceTo(xf(driver.A, driver.pa)) - driver.L0 - target);
+    else r.push(wrap(relAngle(P(driver.A).q, P(driver.B).q, driver.axis, du) - target) * W);
     return r;
   };
   const apply = (dx, sgn = 1) => {
@@ -238,7 +295,7 @@ export function sweep(mech, driver, opts = {}) {
       for (const b of parts) {
         if (a === b || SPIN.has(b.p.kind) || startTouch.has(a.p.id + '|' + b.p.id)) continue;
         const ba = mech.partBody.get(a.p.id), bb = mech.partBody.get(b.p.id); if (ba === bb) continue;
-        if (used.some(h => (h.A === ba && h.B === bb) || (h.A === bb && h.B === ba))) continue;
+        if ([...used, ...usedS].some(h => (h.A === ba && h.B === bb) || (h.A === bb && h.B === ba))) continue;
         const o2 = ob(b); if (oa.center.distanceTo(o2.center) > ra + o2.halfSize.length()) continue;
         if (oa.intersectsOBB(o2)) return { what: 'part', a: a.p.id, b: b.p.id };
       }
@@ -250,29 +307,33 @@ export function sweep(mech, driver, opts = {}) {
   const rope0 = ropes.map(s => ropeLen(s, P));
   const watch = [...movingParts.map(s => new V().setFromMatrixPosition(s.m))];
   const run = dir => {
-    const out = []; restore(start); target = 0; G.forEach(g => { g.phA = g.phB = g.rawA = g.rawB = 0; });
-    let dθ = 2 * Math.PI / 180 * dir, stop = null, total = 0;
+    const out = []; restore(start); target = 0; G.forEach(g => { g.phA = g.phB = g.rawA = g.rawB = 0; }); RK.forEach(x => { x.ph = x.raw = 0; });
+    const MIN = piston ? 0.004 : 0.1 * Math.PI / 180, MAX = piston ? 0.4 : 25 * Math.PI / 180, HMIN = piston ? 0.01 : 0.25 * Math.PI / 180;
+    let dθ = (piston ? 0.05 : 2 * Math.PI / 180) * dir, stop = null, total = 0;
     while (Math.abs(total) < (opts.maxTurns || 10) * 2 * Math.PI && out.length < 600) {
-      const snap = snapshot(), gs = G.map(g => [g.phA, g.phB, g.rawA, g.rawB]);
+      const snap = snapshot(), gs = G.map(g => [g.phA, g.phB, g.rawA, g.rawB]), rs = RK.map(x => [x.ph, x.raw]);
+      const back = () => { restore(snap); G.forEach((g, i) => [g.phA, g.phB, g.rawA, g.rawB] = gs[i]); RK.forEach((x, i) => [x.ph, x.raw] = rs[i]); target = piston ? target - step : wrap(target - step); };
       const prevPts = watch.map((w, i) => xf(mech.partBody.get(movingParts[i].p.id), w));
-      target = wrap(target + dθ);
+      let step = dθ;
+      if (piston) { const nt = Math.max(driver.lo, Math.min(driver.hi, target + dθ)); if (Math.abs(nt - target) < 1e-6) { stop = { what: 'stroke', ext: dir > 0 }; break; } step = nt - target; }
+      target = piston ? target + step : wrap(target + step);
       if (!newton()) {
-        restore(snap); G.forEach((g, i) => [g.phA, g.phB, g.rawA, g.rawB] = gs[i]); target = wrap(target - dθ);
-        if (Math.abs(dθ) > 0.1 * Math.PI / 180) { dθ /= 2; continue; }
+        back();
+        if (Math.abs(dθ) > MIN) { dθ /= 2; continue; }
         stop = { what: 'lock' }; break;
       }
-      G.forEach(g => gearPh(g, true));
-      const hit = hitCheck();
+      G.forEach(g => gearPh(g, true)); RK.forEach(x => rackPh(x, true));
+      const hit = hitCheck(), end = usedS.find(x => { const d = slid(x); return d < x.lo - 1e-3 || d > x.hi + 1e-3; }) || RK.find(x => { const d = unxf(x.cA, xf(x.B, x.pr)).sub(x.pr).dot(x.u); return d < x.lo - 1e-3 || d > x.hi + 1e-3; });
       const tight = ropes.findIndex((s, i) => ropeLen(s, P) > rope0[i] + 0.05);
-      if (hit || tight >= 0) { restore(snap); G.forEach((g, i) => [g.phA, g.phB, g.rawA, g.rawB] = gs[i]); target = wrap(target - dθ); if (Math.abs(dθ) > 0.25 * Math.PI / 180) { dθ /= 2; continue; } stop = hit || { what: 'rope', id: ropes[tight].p.id }; break; }
-      total += dθ;
+      if (hit || end || tight >= 0) { back(); if (Math.abs(dθ) > HMIN) { dθ /= 2; continue; } stop = hit || (end ? { what: 'end', id: (end.rk || end.b).p.id } : { what: 'rope', id: ropes[tight].p.id }); break; }
+      total += step;
       const moved = Math.max(...watch.map((w, i) => xf(mech.partBody.get(movingParts[i].p.id), w).distanceTo(prevPts[i])));
       out.push({ θ: total, poses: snapshot() });
       // keep each step to about 0.2" of travel at the fastest point
-      if (moved > 1e-6) dθ = Math.sign(dθ) * Math.min(25 * Math.PI / 180, Math.max(0.2 * Math.PI / 180, Math.abs(dθ) * Math.min(2, 0.2 / moved)));
+      if (moved > 1e-6) dθ = Math.sign(dθ) * Math.min(MAX, Math.max(MIN * 2, Math.abs(dθ) * Math.min(2, 0.2 / moved)));
       // something spinning freely (roller, flywheel): one turn of the slowest moving body is enough
-      if (Math.abs(total) > 1.9 * Math.PI && ids.length === 1) { stop = { what: 'spin' }; break; }
-      if (Math.abs(total) > 1.9 * Math.PI && ids.length > 1 && ids.every(b => pose.get(b).t.length() < 0.02 && Math.abs(pose.get(b).q.w) > 0.9999)) { stop = { what: 'spin' }; break; }
+      if (!piston && Math.abs(total) > 1.9 * Math.PI && ids.length === 1) { stop = { what: 'spin' }; break; }
+      if (!piston && Math.abs(total) > 1.9 * Math.PI && ids.length > 1 && ids.every(b => pose.get(b).t.length() < 0.02 && Math.abs(pose.get(b).q.w) > 0.9999)) { stop = { what: 'spin' }; break; }
     }
     if (!stop) stop = { what: 'turns' };
     return { out, stop };
@@ -281,7 +342,7 @@ export function sweep(mech, driver, opts = {}) {
   const up = run(1), down = run(-1);
   restore(start);
   const frames = [...down.out.reverse(), { θ: 0, poses: start }, ...up.out];
-  return { ok: true, frames, moving, stops: { plus: up.stop, minus: down.stop }, used, G };
+  return { ok: true, frames, moving, stops: { plus: up.stop, minus: down.stop }, used, G, usedS, RK, piston };
 }
 // Where does the line o + d·t (t0..t1) run inside an oriented box? Slab test in the box's frame.
 function segIn(ob, o, d, t0, t1) {
@@ -335,7 +396,8 @@ export function analyze(mech, driver, res, ctx) {
     const a = curve[Math.max(0, i - 1)], b = curve[Math.min(curve.length - 1, i + 1)], dθ = b.θ - a.θ || 1;
     curve[i].tg = (b.pe - a.pe) / dθ; curve[i].tb = (b.eb - a.eb) / dθ;
   }
-  const motors = ctx.motorsLike(driver), cap = motors.reduce((s, m) => s + (STALL[m.p.params.cart] || 1.05), 0);
+  // a VEX cylinder pushes about 50 N at 100 psi; curve values for a piston are J per inch of stroke
+  const motors = res.piston ? [] : ctx.motorsLike(driver), cap = res.piston ? PISTON_N * IN : motors.reduce((s, m) => s + (STALL[m.p.params.cart] || 1.05), 0);
   const peakG = Math.max(0, ...curve.map(c => Math.abs(c.tg))), peakB = Math.max(0, ...curve.map(c => Math.abs(c.tg + c.tb)));
   const tipYs = curve.filter(c => c.tip).map(c => c.tip.y), rise = tipYs.length ? Math.max(...tipYs) - Math.min(...tipYs) : 0;
   const tipXZ = curve.filter(c => c.tip).map(c => new V(c.tip.x, 0, c.tip.z)), reach = tipXZ.length ? Math.max(...tipXZ.map(p => p.distanceTo(tipXZ[0]))) : 0;
@@ -344,10 +406,21 @@ export function analyze(mech, driver, res, ctx) {
   const tilts = topPart ? frames.map(f => { const ps = f.poses.get(mech.partBody.get(topPart.p.id)); return ps ? 2 * Math.acos(Math.min(1, Math.abs(ps.q.w))) * 180 / Math.PI : 0; }) : [0];
   const tilt = Math.max(...tilts);
   const kind = classify(mech, res, tilt);
-  const rpm = +driver.motor.p.params.cart || 200, tFull = Math.abs(span) / (2 * Math.PI) / (rpm * 0.75 / 60);
+  const rpm = +driver.motor.p.params.cart || 200, tFull = res.piston ? 0.25 : Math.abs(span) / (2 * Math.PI) / (rpm * 0.75 / 60);
   return { curve, cap, peakG, peakB, rise, reach, span, tilt, kind, topPart, tFull, motors, bands: bands.length, top: topY };
 }
 function classify(mech, res, tilt) {
+  const base = classifyLinks(mech, res, tilt);
+  if (res.usedS?.length) {
+    const stages = new Set(res.usedS.map(x => x.B)).size, rk = res.RK?.length;
+    return stages > 1 ? { name: 'Cascade / multi-stage slide', text: `${stages} stages ride on slide rails, so the top rises in a straight line${rk ? ', driven by a rack and pinion' : ''}.` }
+      : { name: 'Linear slide', text: `The stage rides on a slide rail and moves in a straight line${rk ? ', driven by a rack and pinion' : res.piston ? ', pushed by a pneumatic cylinder' : ''}.` };
+  }
+  if (res.piston) return base.name === 'Single-pivot arm' ? { name: 'Pneumatic pivot', text: 'A cylinder swings a part about its pivot: how claws, wings, scrapers and goal clamps work.' }
+    : { ...base, name: 'Pneumatic ' + base.name.toLowerCase(), text: base.text + ' A cylinder drives it.' };
+  return base;
+}
+function classifyLinks(mech, res, tilt) {
   const links = [...res.moving].filter(b => mech.bodies.get(b).parts.some(s => KINDS[s.p.kind].struct && s.p.kind !== 'shaft' || s.p.kind === 'plastic'));
   const shaftOnly = new Set([...res.moving].filter(b => !links.includes(b)));
   // collapse axle-only bodies into the bodies they join
@@ -366,4 +439,5 @@ function classify(mech, res, tilt) {
   if (loops === 2) return { name: n >= 5 ? 'Double reverse four-bar (DR4B)' : 'Six-bar linkage', text: n >= 5 ? 'Two four-bars stacked: the top rises straight up and stays level, the classic DR4B.' : 'Two linked loops: a six-bar. Check that every link has a clear path.' };
   return { name: 'Multi-stage linkage', text: `${loops} closed loops. Stages move together through the shared links.` };
 }
-export { STALL };
+const PISTON_N = 50;
+export { STALL, PISTON_N };

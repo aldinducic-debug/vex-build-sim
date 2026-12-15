@@ -4,23 +4,23 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as P from './parts.js';
 import * as A from './analysis.js';
-import { starter, fourBar } from './templates.js';
+import { starter, fourBar, slideLift, claw } from './templates.js';
 import * as M from './models.js';
 import * as RC from './robotcheck.js';
 import * as MO from './motion.js';
 import { initAuton } from './autonui.js';
+import * as PR from './projects.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const V = THREE.Vector3;
-const KEY = 'vexsim:project:v1';
 const uid = () => Math.random().toString(36).slice(2, 10);
 const r4 = v => Math.round(v * 1e4) / 1e4;
 const f1 = v => (Math.round(v * 10) / 10).toFixed(1);
 const lb = kg => kg * 2.20462;
 
 /* ---------- state ---------- */
-let parts = [], loads = [], settings = defaults(), deformOn = true, checkSel = null, ver = 0;
+let parts = [], loads = [], groups = [], curD = null, opening = false, returnTo = null, settings = defaults(), deformOn = true, checkSel = null, ver = 0;
 let sel = [], hover = null, tool = 'select';
 let undoS = [], redoS = [];
 let fea = null, buildStep = -1, wire = false;
@@ -116,6 +116,7 @@ let stringing = null;
 function stringAnchor(h) {
   if (!h) return null;
   const p = partById(h.id); if (p.kind === 'string') return null;
+  if (p.kind === 'sprocket') return { partId: h.id, local: [0, 0, 0] };   // chain runs between sprocket centres
   const m = meshes.get(h.id), inv = m.matrixWorld.clone().invert();
   const hole = P.holeAt(p, h.point.clone().applyMatrix4(inv), h.n.clone().transformDirection(inv));
   const local = hole ? new V(...hole.p) : h.point.clone().applyMatrix4(inv);
@@ -141,7 +142,8 @@ function stringClick(h) {
 }
 function stringFinish() {
   if (!stringing || stringing.pts.length < 2) { toast('A string needs at least 2 points'); return; }
-  const p = { id: uid(), kind: 'string', params: { type: 'rope', count: 1, anchors: stringing.pts }, pos: [0, 0, 0], quat: [0, 0, 0, 1], name: uniqueName('String'), mass: null };
+  const chain = stringing.pts.every(a => partById(a.partId)?.kind === 'sprocket');
+  const p = { id: uid(), kind: 'string', params: { type: chain ? 'chain' : 'rope', count: 1, anchors: stringing.pts }, pos: [0, 0, 0], quat: [0, 0, 0, 1], name: uniqueName(chain ? 'Chain' : 'String'), mass: null };
   stringCancel();
   $('#empty').hidden = parts.length > 0; act(() => parts.push(p)); setTool('select'); select([p.id]); openTab('right', 'props');
   toast('String added. Make it a rubber band in Properties.');
@@ -162,28 +164,32 @@ function items() {
 }
 
 /* ---------- history ---------- */
-const snapshot = () => JSON.stringify({ parts, loads });
+const snapshot = () => JSON.stringify({ parts, loads, groups });
 function pushUndo() { undoS.push(snapshot()); if (undoS.length > 120) undoS.shift(); redoS.length = 0; }
 function act(fn) { pushUndo(); fn(); changed(); }
-function restore(s) { const o = JSON.parse(s); parts = o.parts; loads = o.loads || []; sel = sel.filter(id => partById(id)); changed(); }
+function restore(s) { const o = JSON.parse(s); parts = o.parts; loads = o.loads || []; groups = o.groups || []; sel = sel.filter(id => partById(id)); changed(); }
 function undo() { if (!undoS.length) return toast('Nothing to undo'); redoS.push(snapshot()); restore(undoS.pop()); }
 function redo() { if (!redoS.length) return toast('Nothing to redo'); undoS.push(snapshot()); restore(redoS.pop()); }
 let saveT;
 function changed() {
-  ver++; checkSel = null; if (mo?.posed || moPlay) { if (moPlay) { cancelAnimationFrame(moPlay.raf); moPlay = null; } mo.posed = false; } moTrace.clear();
+  ver++; checkSel = null; groups = groups.filter(G => parts.some(p => p.g === G.id)); if (mo?.posed || moPlay) { if (moPlay) { cancelAnimationFrame(moPlay.raf); moPlay = null; } mo.posed = false; } moTrace.clear();
   clearFea(); sync(); gizmo(); renderOutliner(); renderProps(); renderMass(); renderStressPanel(); renderDrive(); renderArm();
   if (!$('#pane-build').hidden) renderBuild();
   if (!$('#pane-check').hidden) renderCheck();
   if (!$('#pane-motion').hidden) renderMotion();
   drawOverlays(); status();
-  clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(project())); } catch { } }, 300);
+  if (!opening && curD) { dirty = true; clearTimeout(saveT); saveT = setTimeout(flushSave, 400); clearTimeout(thumbT); thumbT = setTimeout(snapThumb, 2500); }
 }
-const project = () => ({ app: 'vex-build-sim', version: 1, parts, loads, settings });
+let dirty = false, thumbT;
+function flushSave() { clearTimeout(saveT); if (curD && dirty) { PR.save(curD, project()); dirty = false; } }
+const project = () => ({ app: 'vex-build-sim', version: 1, parts, loads, groups, settings });
 function loadProject(o, push = true) {
   if (!o || !Array.isArray(o.parts)) throw new Error('Not a VEX build sim design');
   for (const p of o.parts) if (!P.KINDS[p.kind]) throw new Error(`Unknown part kind: ${p.kind}`);
   if (push) pushUndo();
-  parts = o.parts.map(p => ({ id: String(p.id || uid()), name: String(p.name || P.label(p)), kind: p.kind, params: { ...P.LIB.find(l => l.kind === p.kind)?.params, ...p.params }, pos: p.pos.map(Number), quat: p.quat.map(Number), mass: p.mass ?? null, hidden: !!p.hidden, ...(p.link ? { link: String(p.link) } : {}) }));
+  parts = o.parts.map(p => ({ id: String(p.id || uid()), name: String(p.name || P.label(p)), kind: p.kind, params: { ...P.LIB.find(l => l.kind === p.kind)?.params, ...p.params }, pos: p.pos.map(Number), quat: p.quat.map(Number), mass: p.mass ?? null, hidden: !!p.hidden, ...(p.link ? { link: String(p.link) } : {}), ...(p.g ? { g: String(p.g), sid: String(p.sid || '') } : {}), ...(p.color && P.COLORS[p.color] ? { color: p.color } : {}) }));
+  groups = (o.groups || []).filter(G => G && G.id).map(G => ({ id: String(G.id), name: String(G.name || 'Component'), src: String(G.src || ''), ver: +G.ver || 0 }));
+  { const gs = new Set(groups.map(G => G.id)); for (const p of parts) if (p.g && !gs.has(p.g)) { delete p.g; delete p.sid; } }
   settings = { ...defaults(), ...(o.settings || {}) };
   settings.drive = { ...defaults().drive, ...(o.settings?.drive || {}) }; settings.arm = { ...defaults().arm, ...(o.settings?.arm || {}) };
   settings.check = { v: {}, ok: {}, ...(o.settings?.check || {}) }; settings.auton = { ...defaults().auton, ...(o.settings?.auton || {}) };
@@ -196,6 +202,58 @@ function loadProject(o, push = true) {
   sel = []; changed(); frame(true);
 }
 
+/* ---------- size handles: drag the end of a bar, channel or shaft to change its length in holes ---------- */
+const hdlG = new THREE.Group(); hdlG.renderOrder = 20; scene.add(hdlG);
+const hdlGeo = new THREE.ConeGeometry(0.2, 0.45, 18).rotateZ(-Math.PI / 2);   // points along +x
+const hdlMat = new THREE.MeshBasicMaterial({ color: 0xffb020, depthTest: false, transparent: true, opacity: 0.95 });
+let sizing = null;
+const sizable = p => p && p.kind !== 'string' && !P.KINDS[p.kind].fixed && (P.KINDS[p.kind].holes || p.kind === 'shaft' || p.kind === 'standoff');
+function sizeText(p) { return P.KINDS[p.kind].holes ? `${p.params.holes} holes · ${f1(p.params.holes * 0.5)}"` : `${p.params.len}" long`; }
+function updateHandles() {
+  hdlG.clear();
+  const p = sel.length === 1 ? partById(sel[0]) : null, show = sizable(p) && !p.hidden && buildStep < 0 && mode === 'build' && !place && (tool === 'select' || tool === 'move') && !(fea && fea.ok);
+  $('#szlabel').hidden = !show; if (!show) return;
+  const m = meshes.get(p.id); if (!m) return; m.updateMatrixWorld();
+  const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox(); const bb = g.boundingBox, cy = (bb.min.y + bb.max.y) / 2, cz = (bb.min.z + bb.max.z) / 2;
+  const [x0, x1] = P.KINDS[p.kind].extent(p.params);
+  for (const [end, x, dir] of [[0, x0 - 0.3, -1], [1, x1 + 0.3, 1]]) {
+    const h = new THREE.Mesh(hdlGeo, hdlMat); h.renderOrder = 20;
+    h.position.set(x, cy, cz).applyMatrix4(m.matrixWorld);
+    h.quaternion.copy(m.quaternion); if (dir < 0) h.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new V(0, 0, 1), Math.PI));
+    h.userData = { end }; hdlG.add(h);
+  }
+  $('#szlabel').textContent = sizeText(p);
+}
+function rayToAxis(e, O, D) {   // where the mouse ray passes closest to the line O + tD: returns t
+  const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, cam);
+  const w = O.clone().sub(ray.ray.origin), b = D.dot(ray.ray.direction), d = D.dot(w), ee = ray.ray.direction.dot(w), den = 1 - b * b;
+  return Math.abs(den) < 1e-6 ? null : (b * ee - d) / den;
+}
+canvas.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !hdlG.children.length) return;
+  const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, cam);
+  const h = ray.intersectObjects(hdlG.children, false)[0]; if (!h) return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  const p = partById(sel[0]), m = meshes.get(p.id), D = new V(1, 0, 0).applyQuaternion(m.quaternion).normalize();
+  pushUndo(); orbit.enabled = false; canvas.setPointerCapture(e.pointerId);
+  sizing = { p, end: h.object.userData.end, O: m.position.clone(), D, holes: p.params.holes, len: p.params.len, pos: [...p.pos] };
+}, { capture: true });
+canvas.addEventListener('pointermove', e => {
+  if (!sizing) return;
+  const { p, end, O, D } = sizing, t = rayToAxis(e, O, D); if (t == null) return;
+  const step = P.KINDS[p.kind].holes ? 0.5 : p.kind === 'standoff' ? 0.25 : 0.5;
+  if (P.KINDS[p.kind].holes) {
+    const x1 = sizing.holes * 0.5 - 0.25, n = Math.max(1, Math.min(70, end ? Math.round((t + 0.25) / 0.5) : Math.round((x1 - t) / 0.5)));
+    p.params.holes = n; p.pos = end ? sizing.pos : O.clone().addScaledVector(D, (sizing.holes - n) * 0.5).toArray().map(r4);
+  } else {
+    const max = p.kind === 'shaft' ? 24 : 6, n = Math.max(step, Math.min(max, Math.round((end ? t : sizing.len - t) / step) * step));
+    p.params.len = n; p.pos = end ? sizing.pos : O.clone().addScaledVector(D, sizing.len - n).toArray().map(r4);
+  }
+  sync(); updateHandles(); renderXform?.();
+}, { capture: true });
+const endSize = e => { if (!sizing) return; const p = sizing.p, was = sizing.holes ?? sizing.len, now = p.params.holes ?? p.params.len; sizing = null; orbit.enabled = true; justDragged = true; if (was === now) undoS.pop(); else { changed(); toast(`${p.name}: ${sizeText(p)}`); } };
+canvas.addEventListener('pointerup', endSize, { capture: true }); canvas.addEventListener('pointercancel', endSize);
+
 /* ---------- selection & gizmo ---------- */
 function select(ids, add = false) {
   if (add) { for (const id of ids) { const i = sel.indexOf(id); if (i >= 0) sel.splice(i, 1); else sel.push(id); } }
@@ -203,6 +261,7 @@ function select(ids, add = false) {
   paint(); gizmo(); renderOutliner(); renderProps(); status();
 }
 function gizmo() {
+  updateHandles();
   const prim = sel.length && partById(sel[sel.length - 1])?.kind !== 'string' ? meshes.get(sel[sel.length - 1]) : null;
   if (prim && (tool === 'move' || tool === 'rotate') && buildStep < 0) {
     pivot.position.copy(prim.position);
@@ -252,10 +311,25 @@ const HINTS = {
   measure: 'Click two points to measure between them.',
   load: 'Click a structural part where a force acts. Edit its size and direction under Analyze, then Stress.',
   bolt: 'Bolt: hover over a hole and click to fit a screw and nut. Shift+B bolts every overlap automatically.',
+  pivot: 'Pivot bolt: click a hole to fit a shoulder screw. The parts it joins turn about it (a hinge).',
   sketch: 'Sketch plastic: click a face (or the floor) to start drawing on it.',
   string: 'String: click points on parts to run rope or a rubber band between them. Points snap to holes.',
 };
 let mate = null;
+// One key places each common part.
+const QUICK = { c: 'C-channel 1×2×1', a: 'Angle 2×2', d: 'Standoff', n: 'Nylon spacer', k: 'Shaft collar', t: 'High-strength shaft 1/4"', o: 'Omni wheel 3.25"', y: 'Gear 36T', u: 'V5 Smart Motor 11W',
+  'Shift+s': 'Linear slide rail', 'Shift+t': 'Slide truck', 'Shift+g': 'Rack gear', 'Shift+p': 'Pneumatic cylinder', 'Shift+f': 'Flat bar 2×', 'Shift+c': 'C-channel 1×5×1' };
+const keyOf = name => { const k = Object.keys(QUICK).find(x => QUICK[x] === name); return k ? k.replace('Shift+', 'Shift+').replace(/(^|\+)([a-z])$/, (m, a, b) => a + b.toUpperCase()) : ''; };
+const KEYS = [['Build', [['Space', 'Find any part by name'], ['B / V', 'Bolt / pivot bolt (a hinge)'], ['Shift+B', 'Auto-bolt every overlap'], ['S', 'String or rubber band'], ['P', 'Sketch polycarbonate'], ['I', 'Insert a part design from this project'], ['[ / ]', 'Shorter / longer by a hole (Shift: 5)'], ['R / T', 'While placing: turn / stand up']]],
+  ['Parts', Object.entries(QUICK).map(([k, n]) => [keyOf(n), n])],
+  ['Edit', [['Q / W / E', 'Select, move, rotate'], ['J', 'Joint: face onto face'], ['M', 'Measure'], ['L', 'Add a force'], ['Ctrl+D', 'Duplicate'], ['Shift+M', 'Mirror across centre'], ['Delete / X', 'Delete'], ['H / Alt+H', 'Hide / show all'], ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'], ['Ctrl+S', 'Save to a file']]],
+  ['View', [['F', 'Fit'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Z', 'Wireframe'], ['Alt+1 / 2 / 3', 'Build, Check, Auton'], ['?', 'This list']]]];
+function openKeys() {
+  $('#keys .kgrid').innerHTML = KEYS.map(([h, rows]) => `<section><h3>${h}</h3>${rows.map(([k, d]) => `<div class="rowi"><span>${esc(d)}</span><kbd>${esc(k)}</kbd></div>`).join('')}</section>`).join('');
+  $('#keys').hidden = false;
+}
+$('#keys').addEventListener('click', e => { if (e.target === $('#keys') || e.target.closest('[data-close]')) $('#keys').hidden = true; });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#keys').hidden) { $('#keys').hidden = true; e.stopImmediatePropagation(); } }, true);
 function hint(t) { $('#hint').textContent = t || (tool === 'mate' && mate ? 'Now click the face it should sit against.' : HINTS[tool]); }
 
 /* ---------- picking ---------- */
@@ -283,7 +357,7 @@ canvas.addEventListener('pointerup', e => {
 });
 let hovReq = false;
 canvas.addEventListener('pointermove', e => {
-  if (!e.buttons) { if (place) placeMove(e); else if (tool === 'bolt') boltMove(e); else if (sketch) { sketch.cur = sketchUV(e); drawSketch(); } else if (stringing?.pts.length) { const h = pick(e), a = h && stringAnchor(h); stringDraw(a ? anchorWorld(a) : null); } }
+  if (!e.buttons) { if (place) placeMove(e); else if (tool === 'bolt' || tool === 'pivot') boltMove(e); else if (sketch) { sketch.cur = sketchUV(e); drawSketch(); } else if (stringing?.pts.length) { const h = pick(e), a = h && stringAnchor(h); stringDraw(a ? anchorWorld(a) : null); } }
   if (hovReq || drag || e.buttons) return; hovReq = true;
   requestAnimationFrame(() => { hovReq = false; const h = pick(e); const id = h ? h.id : null; if (id !== hover) { hover = id; paint(); canvas.style.cursor = id ? 'pointer' : ''; } });
 });
@@ -291,7 +365,7 @@ canvas.addEventListener('pointerleave', () => { if (hover) { hover = null; paint
 function click(e, h) {
   if (buildStep >= 0) return;
   if (place) return placeCommit(e.shiftKey);
-  if (tool === 'bolt') return boltClick(h);
+  if (tool === 'bolt' || tool === 'pivot') return boltClick(h);
   if (tool === 'sketch') return sketchClick(h, e);
   if (tool === 'string') return stringClick(h);
   if (tool === 'measure') return measureClick(h);
@@ -311,7 +385,14 @@ function click(e, h) {
     doMate(mate, h); mate = null; return hint();
   }
   if (!h) { if (!e.shiftKey) select([]); return; }
-  select([h.id], e.shiftKey || e.ctrlKey || e.metaKey);
+  const add = e.shiftKey || e.ctrlKey || e.metaKey, hp = partById(h.id);
+  if (hp?.g && !e.altKey) {
+    const ids = groupIds(hp.g), whole = sel.length === ids.length && ids.every(id => sel.includes(id));
+    if (!add) return whole ? select([h.id]) : select(ids);   // first click picks the component, the next click picks the part
+    const all = ids.every(id => sel.includes(id));
+    sel = all ? sel.filter(id => !ids.includes(id)) : [...new Set([...sel, ...ids])]; return select(sel);
+  }
+  select([h.id], add);
 }
 
 /* ---------- joint (mate) ---------- */
@@ -391,14 +472,15 @@ function placePose(h, e) {
   if (!point) return null;
   const base = new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), place.yaw * Math.PI / 2)
     .multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), place.tilt * Math.PI / 2))
-    .multiply(new THREE.Quaternion(...P.defaultQuat(place.p.kind)));
+    .multiply(place.comp ? new THREE.Quaternion() : new THREE.Quaternion(...P.defaultQuat(place.p.kind)));
   let Q = new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), n).multiply(base);
   if (h) {
     const wa = inPlaneAxis(Q, n), wb = inPlaneAxis(meshes.get(h.id).quaternion, n);
     const ang = Math.atan2(new V().crossVectors(wa, wb).dot(n), wa.dot(wb));
     Q = new THREE.Quaternion().setFromAxisAngle(n, ang - Math.round(ang / (Math.PI / 2)) * (Math.PI / 2)).multiply(Q);
   }
-  const g = place.ghost; g.geometry.computeBoundingBox(); const bb = g.geometry.boundingBox; let lift = Infinity;
+  let bb, lift = Infinity;
+  if (place.comp) bb = place.bb; else { place.ghost.geometry.computeBoundingBox(); bb = place.ghost.geometry.boundingBox; }
   for (let c = 0; c < 8; c++) lift = Math.min(lift, new V(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z).applyQuaternion(Q).dot(n));
   lift = -lift;
   return { pos: latticeSnap(h, point).add(n.multiplyScalar(lift)), quat: Q };
@@ -410,6 +492,7 @@ function placeMove(e) {
 }
 function placeCommit(keep) {
   if (!place?.pose) return;
+  if (place.comp) return insertCommit(keep);
   const p = { id: uid(), kind: place.p.kind, params: structuredClone(place.p.params), pos: place.pose.pos.toArray().map(r4), quat: place.pose.quat.toArray(), name: uniqueName(place.name), mass: null };
   act(() => parts.push(p));
   if (!keep) { cancelModes(); select([p.id]); }
@@ -417,7 +500,7 @@ function placeCommit(keep) {
 }
 function placeLength(d) {
   const pr = place.p.params;
-  if ('holes' in pr) pr.holes = Math.max(1, Math.min(70, pr.holes + d));
+  if ('holes' in pr && !P.KINDS[place.p.kind].fixed) pr.holes = Math.max(1, Math.min(70, pr.holes + d));
   else if ('len' in pr && place.p.kind !== 'screw' && place.p.kind !== 'spacer') pr.len = Math.max(0.5, Math.min(24, pr.len + d * 0.5));
   else return;
   rebuildGhost(); toast(`${P.label(place.p)}: ${P.sizeText(place.p)}`);
@@ -461,7 +544,7 @@ function screwNear(wp, wn) {
 }
 function boltParts(b) {
   const quat = new THREE.Quaternion().setFromUnitVectors(new V(1, 0, 0), b.wn.clone().negate()).toArray();
-  const s = { id: uid(), kind: 'screw', params: { len: b.len }, pos: b.wp.toArray().map(r4), quat, name: '', mass: null };
+  const s = { id: uid(), kind: 'screw', params: { len: b.len, ...(tool === 'pivot' ? { pivot: 1 } : {}) }, pos: b.wp.toArray().map(r4), quat, name: '', mass: null };
   const n = { id: uid(), kind: 'nut', params: {}, pos: b.wp.clone().addScaledVector(b.wn, -b.grip).toArray().map(r4), quat, name: '', mass: null, link: s.id };
   return [s, n];
 }
@@ -526,7 +609,7 @@ function findBolts(only) {
   const axV = a => new V(a === 'x' ? 1 : 0, a === 'y' ? 1 : 0, a === 'z' ? 1 : 0);
   for (let i = 0; i < plates.length; i++) for (let j = 0; j < plates.length; j++) {
     const A = plates[i], B = plates[j];
-    if (i === j || A.p.id === B.p.id || (only && !only.has(A.p.id) && !only.has(B.p.id)) || !A.box.intersectsBox(B.box)) continue;
+    if (i === j || A.p.id === B.p.id || (A.p.g && A.p.g === B.p.g) || (only && !only.has(A.p.id) && !only.has(B.p.id)) || !A.box.intersectsBox(B.box)) continue;
     const ax = A.pl.axis, nA = axV(ax).transformDirection(A.m), nB = axV(B.pl.axis).transformDirection(B.m);
     if (Math.abs(nA.dot(nB)) < 0.999) continue;
     // B's plate thickness range measured along A's normal, in A's local frame
@@ -633,14 +716,14 @@ $('#qk').addEventListener('keydown', e => {
 $('#qlist').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $('#quick').hidden = true; startPlace(+b.dataset.i); } });
 
 function cancelModes() {
-  if (place) { scene.remove(place.ghost); place.ghost.material.dispose(); place = null; }
+  if (place) { scene.remove(place.ghost); place.ghost.traverse(o => o.material?.dispose()); place = null; }
   if (boltPrev) { scene.remove(boltPrev); boltPrev = null; }
   if (sketch) { scene.remove(sketch.g); sketch = null; $('#mlabel').hidden = true; }
   stringCancel();
   $('#quick').hidden = true; hint();
 }
 function changeLength(d) {
-  const ps = sel.map(partById).filter(p => p && ('holes' in p.params || (p.kind === 'shaft' || p.kind === 'standoff')));
+  const ps = sel.map(partById).filter(p => p && !P.KINDS[p.kind].fixed && ('holes' in p.params || (p.kind === 'shaft' || p.kind === 'standoff')));
   if (!ps.length) return;
   act(() => ps.forEach(p => { if ('holes' in p.params) p.params.holes = Math.max(1, Math.min(70, p.params.holes + d)); else p.params.len = Math.max(0.5, Math.min(24, p.params.len + d * 0.5)); }));
   toast(ps.length === 1 ? `${ps[0].name}: ${P.sizeText(ps[0])}` : `Changed ${ps.length} parts`);
@@ -659,9 +742,13 @@ function addPart(i, at) {
 }
 function duplicate() {
   if (!sel.length) return;
-  const n = sel.map(id => ({ ...structuredClone(partById(id)), id: uid() }));
-  n.forEach(p => { p.name = uniqueName(p.name.replace(/ \d+$/, '')); p.pos[0] = r4(p.pos[0] + 1); });
-  act(() => parts.push(...n)); select(n.map(p => p.id)); setTool('move'); toast(`Duplicated ${n.length} part${n.length > 1 ? 's' : ''}`);
+  const n = sel.map(id => ({ ...structuredClone(partById(id)), id: uid() })), gmap = new Map(), ng = [];
+  n.forEach(p => {
+    if (p.g) { if (!gmap.has(p.g)) { const G = groupOf(p.g); const c = { ...G, id: uid(), name: groupName(G.name.replace(/ \d+$/, '')) }; gmap.set(p.g, c.id); ng.push(c); } p.g = gmap.get(p.g); }
+    else p.name = uniqueName(p.name.replace(/ \d+$/, ''));
+    p.pos[0] = r4(p.pos[0] + 1);
+  });
+  act(() => { parts.push(...n); groups.push(...ng); }); select(n.map(p => p.id)); setTool('move'); toast(`Duplicated ${n.length} part${n.length > 1 ? 's' : ''}`);
 }
 function del() {
   if (!sel.length) return; const ids = new Set(sel); parts.forEach(p => { if (p.link && ids.has(p.link)) ids.add(p.id); }); const k = ids.size;
@@ -675,6 +762,7 @@ function del() {
 function mirror() {
   if (!sel.length) return;
   const n = sel.filter(id => partById(id).kind !== 'string').map(id => P.mirrorPart(partById(id), uid()));
+  n.forEach(p => { delete p.g; delete p.sid; });
   act(() => parts.push(...n)); select(n.map(p => p.id)); toast('Mirrored across the centre line (x = 0)');
 }
 function dropToFloor() {
@@ -683,7 +771,7 @@ function dropToFloor() {
 }
 function arrayCopy(count, d) {
   if (!sel.length || count < 1) return; const n = [];
-  for (let k = 1; k <= count; k++) for (const id of sel) { const p = { ...structuredClone(partById(id)), id: uid() }; p.name = uniqueName(p.name.replace(/ \d+$/, '')); p.pos = p.pos.map((v, i) => r4(v + d[i] * k)); n.push(p); }
+  for (let k = 1; k <= count; k++) for (const id of sel) { const p = { ...structuredClone(partById(id)), id: uid() }; delete p.g; delete p.sid; p.name = uniqueName(p.name.replace(/ \d+$/, '')); p.pos = p.pos.map((v, i) => r4(v + d[i] * k)); n.push(p); }
   act(() => parts.push(...n)); toast(`Added ${n.length} copies`);
 }
 function setHidden(ids, v) { act(() => ids.forEach(id => { partById(id).hidden = v; })); }
@@ -927,13 +1015,15 @@ const auton = initAuton({ getBot: autonBot, store: () => settings.auton, save, c
 /* ---------- motion: turn a motor, see everything that follows ---------- */
 let mo = null, moPlay = null;
 const moTrace = new THREE.Group(); overlay.add(moTrace);
+const moRod = new THREE.Group(); scene.add(moRod);
+const rodGeo = new THREE.CylinderGeometry(0.09, 0.09, 1, 12), rodMat = new THREE.MeshStandardMaterial({ color: 0xe5e7ea, metalness: 0.8, roughness: 0.25 });
 function motionState() {
   if (mo && mo.ver === ver) return mo;
   motionRest();
-  const its = items(), mech = MO.build(its, A);
-  const drivers = mech.drivers.filter((d, i, a) => a.findIndex(x => x.motor === d.motor) === i);
-  const order = { lift: 0, other: 1, intake: 2, drive: 3 };
-  drivers.sort((a, b) => (order[a.motor.p.params.role] ?? 4) - (order[b.motor.p.params.role] ?? 4));
+  const its = items(), mech = MO.build(its, A, { chains: parts.filter(p => p.kind === 'string' && p.params.type === 'chain' && !p.hidden).map(p => p.params.anchors.map(a => a.partId)) });
+  const drivers = [...mech.drivers.filter((d, i, a) => a.findIndex(x => x.motor === d.motor) === i), ...mech.pistons];
+  const order = { lift: 0, piston: 1, other: 2, intake: 3, drive: 4 };
+  drivers.sort((a, b) => (order[a.type === 'piston' ? 'piston' : a.motor.p.params.role] ?? 5) - (order[b.type === 'piston' ? 'piston' : b.motor.p.params.role] ?? 5));
   mo = { ver, its, mech, drivers, driver: null, res: null, an: null, idx: 0 };
   const pick = drivers.find(d => d.motor.p.id === settings.motor) || drivers[0];
   if (pick) runMotion(pick);
@@ -971,14 +1061,29 @@ function motionPose(i) {
     W.decompose(m.position, m.quaternion, new V()); m.updateMatrixWorld(); mats.set(it.p.id, m.matrixWorld);
   }
   for (const p of parts) if (p.kind === 'string') stringMesh(p, id => mats.get(id) || meshes.get(id)?.matrixWorld);
+  // a driven cylinder: barrel pointing at the rod end, rod drawn out to it
+  const pd = mo.driver?.type === 'piston' ? mo.driver : null; moRod.clear();
+  if (pd) {
+    const at = (b, p) => { const ps = f.poses.get(b); return ps ? p.clone().applyQuaternion(ps.q).add(ps.t) : p.clone(); };
+    const a = at(pd.A, pd.pa), e = at(pd.B, pd.pb), dir = e.clone().sub(a).normalize(), m = meshes.get(pd.cyl.p.id);
+    if (m) {
+      if (!m.userData.geo0) m.userData.geo0 = m.geometry;
+      m.geometry = P.geometry('cylinder', { ...pd.cyl.p.params, state: 'in' });
+      const q0 = new THREE.Quaternion(...pd.cyl.p.quat); m.position.copy(a); m.quaternion.setFromUnitVectors(pd.axis, dir).multiply(q0); m.updateMatrixWorld();
+      const s0 = a.clone().addScaledVector(dir, 1.2 + +pd.cyl.p.params.stroke), L = s0.distanceTo(e);
+      const rod = new THREE.Mesh(rodGeo, rodMat); rod.position.copy(s0).lerp(e, 0.5); rod.quaternion.setFromUnitVectors(new V(0, 1, 0), dir); rod.scale.set(1, Math.max(0.01, L), 1); moRod.add(rod);
+    }
+  }
   mo.posed = mo.idx !== mo.res.frames.findIndex(x => x.θ === 0);
-  const el = $('#mo-ang'); if (el) { el.textContent = `${Math.round(f.θ * 180 / Math.PI)}° (${(f.θ / (2 * Math.PI)).toFixed(2)} turns)`; $('#mo-t').value = mo.idx; }
-  const c = mo.an?.curve[mo.idx]; const tv = $('#mo-tq'); if (tv && c) tv.textContent = `${Math.round(Math.abs(c.tg) / mo.an.cap * 100)}%${mo.an.bands ? `, ${Math.round(Math.abs(c.tg + c.tb) / mo.an.cap * 100)}% with bands` : ''}`;
+  const pist = mo.driver?.type === 'piston';
+  const el = $('#mo-ang'); if (el) { el.textContent = pist ? `${f.θ >= 0 ? '+' : ''}${f.θ.toFixed(2)}" of stroke` : `${Math.round(f.θ * 180 / Math.PI)}° (${(f.θ / (2 * Math.PI)).toFixed(2)} turns)`; $('#mo-t').value = mo.idx; }
+  const c = mo.an?.curve[mo.idx]; const tv = $('#mo-tq'); if (tv && c) tv.textContent = `${pist ? Math.round(Math.abs(c.tg) / 0.0254) + ' N, ' : ''}${Math.round(Math.abs(c.tg) / mo.an.cap * 100)}%${mo.an.bands ? `, ${Math.round(Math.abs(c.tg + c.tb) / mo.an.cap * 100)}% with bands` : ''}`;
   const cur = $('#mo-cur'); if (cur && mo.an) cur.setAttribute('x1', cur.dataset.x0 * 1 + mo.idx / Math.max(1, mo.res.frames.length - 1) * cur.dataset.w), cur.setAttribute('x2', cur.getAttribute('x1'));
 }
 function motionRest() {
   if (moPlay) { cancelAnimationFrame(moPlay.raf); moPlay = null; }
-  moTrace.clear();
+  moTrace.clear(); moRod.clear();
+  for (const m of meshes.values()) if (m.userData.geo0) { m.geometry = m.userData.geo0; delete m.userData.geo0; }
   if (mo?.posed) { mo.posed = false; sync(); }
 }
 function motionPlay() {
@@ -995,11 +1100,13 @@ function motionPlay() {
   moPlay.raf = requestAnimationFrame(step); renderMotionBtn();
 }
 const renderMotionBtn = () => { const b = $('#mo-play'); if (b) b.textContent = moPlay ? 'Pause' : 'Play'; };
-const STOPS = { floor: 'hits the floor', lock: 'the linkage locks: it can’t go further without bending', rope: 'the string goes tight', turns: 'no stop found within 10 motor turns', spin: 'turns all the way round: no hard stop' };
+const STOPS = { stroke: 'the cylinder reaches the end of its stroke', floor: 'hits the floor', lock: 'the linkage locks: it can’t go further without bending', rope: 'the string goes tight', turns: 'no stop found within 10 motor turns', spin: 'turns all the way round: no hard stop' };
 function stopText(st) {
   if (!st) return '';
   if (st.what === 'part') return `${esc(partById(st.a)?.name || 'a part')} hits ${esc(partById(st.b)?.name || 'a part')}`;
   if (st.what === 'floor') return `${esc(partById(st.a)?.name || 'a part')} hits the floor`;
+  if (st.what === 'stroke') return st.ext ? 'the cylinder is all the way out' : 'the cylinder is all the way in';
+  if (st.what === 'end') { const q = partById(st.id); return q?.kind === 'rack' ? `the pinion runs off the end of ${esc(q.name)}` : `${esc(q?.name || 'the slide')} reaches the end of its rail`; }
   if (st.what === 'rope') return `${esc(partById(st.id)?.name || 'a string')} goes tight`;
   return STOPS[st.what] || st.what;
 }
@@ -1011,11 +1118,17 @@ function renderMotion() {
     <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">1</b><span style="text-align:left">Put a shaft through a motor. Gears and wheels on that shaft turn with it.</span></div>
     <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">2</b><span style="text-align:left">Run the shaft through the frame: it spins there like in a bearing.</span></div>
     <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">3</b><span style="text-align:left">For a linkage, overlap two bars at <b>one</b> hole: Auto-bolt makes it a pivot. Two or more shared holes bolt solid.</span></div>
-    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">4</b><span style="text-align:left">Rubber bands (String tool, S) are counted in the torque.</span></div>`;
-  if (!S.drivers.length) { el.innerHTML = `<h2>Motion</h2><p class="sec">No motor has a shaft in it yet, so nothing can turn.</p>${guide}`; return; }
-  const opts = S.drivers.map(x => `<option value="${esc(x.motor.p.id)}"${x === d ? ' selected' : ''}>${esc(x.motor.p.name)} (${esc(x.motor.p.params.role)}, ${x.motor.p.params.cart} rpm)</option>`).join('');
+    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">4</b><span style="text-align:left">Rubber bands (String tool, S) are counted in the torque.</span></div>
+    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">5</b><span style="text-align:left">To slide: bolt a <b>slide rail</b> to the frame and a <b>slide truck</b> on it, then bolt the moving stage to the truck. A <b>rack gear</b> on the stage, meshed with a gear on a motor shaft, drives it.</span></div>
+    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">6</b><span style="text-align:left">Claws and wings: mount a <b>pneumatic cylinder</b> with its barrel end on the frame and its rod end on the part that pivots. Pick it in the list above.</span></div>
+    <div class="rowi" style="justify-content:flex-start"><b style="flex:none;width:22px">7</b><span style="text-align:left">A bar on a shaft spins on it unless the app can tell otherwise. Set <b>On a shaft</b> in Properties to choose.</span></div>`;
+  if (!S.drivers.length) { el.innerHTML = `<h2>Motion</h2><p class="sec">No motor has a shaft in it and no cylinder links two parts yet, so nothing can move.</p>${guide}`; return; }
+  const pist = d.type === 'piston';
+  const opts = S.drivers.map(x => `<option value="${esc(x.motor.p.id)}"${x === d ? ' selected' : ''}>${esc(x.motor.p.name)} (${x.type === 'piston' ? `piston, ${x.motor.p.params.stroke}" stroke` : `${esc(x.motor.p.params.role)}, ${x.motor.p.params.cart} rpm`})</option>`).join('');
   let body = '';
-  if (!S.res.ok) {
+  if (!S.res.ok && pist) {
+    body = `<div class="chk"><i class="bad">✕</i><div><b>${esc(d.motor.p.name)} can’t move anything: both its ends are on the frame.</b></div></div><p class="note">Put the rod end on the part that should move, and give that part a pivot (one shared hole, or a shaft).</p>`;
+  } else if (!S.res.ok) {
     const chain = MO.whyJoined(S.mech, d.motor.p.id, d.shaft.p.id);
     body = `<div class="chk"><i class="bad">✕</i><div><b>${esc(d.shaft.p.name)} can’t turn: it is locked to the frame.</b>${chain.length ? `<br><span class="muted">${chain.map(c => esc(`${partById(c.a)?.name} → ${partById(c.b)?.name}: ${c.reason}`)).join('<br>')}</span>` : ''}</div></div>
       <p class="note">Move the parts apart, or set the screw that locks them to Pivot in Properties.</p>`;
@@ -1025,33 +1138,34 @@ function renderMotion() {
     const a = S.an, n = S.res.frames.length, turns = a.span / (2 * Math.PI), pk = a.peakG / a.cap, pkb = a.peakB / a.cap;
     const cls = x => x < 0.5 ? 'ok' : x < 0.85 ? 'warn' : 'bad';
     body = `<div class="mcard"><b>${esc(a.kind.name)}</b><p>${esc(a.kind.text)}</p></div>
-      <div class="mplay"><button class="btn pri" id="mo-play">Play</button><input type="range" id="mo-t" min="0" max="${n - 1}" step="1" value="${S.idx}" aria-label="Motor position"><button class="btn" id="mo-home" title="Back to the built position">Reset</button></div>
-      <div class="rowi"><span>Motor angle</span><span id="mo-ang">0°</span></div>
-      <div class="rowi"><span>Holding torque here</span><span id="mo-tq">—</span></div>
+      <div class="mplay"><button class="btn pri" id="mo-play">Play</button><input type="range" id="mo-t" min="0" max="${n - 1}" step="1" value="${S.idx}" aria-label="${pist ? 'Piston' : 'Motor'} position"><button class="btn" id="mo-home" title="Back to the built position">Reset</button></div>
+      <div class="rowi"><span>${pist ? 'Piston' : 'Motor angle'}</span><span id="mo-ang">0°</span></div>
+      <div class="rowi"><span>${pist ? 'Force to hold here' : 'Holding torque here'}</span><span id="mo-tq">—</span></div>
       <div class="figs">
-        <div class="fig"><b>${a.rise.toFixed(1)}"</b><span>${esc(a.topPart?.p.name || 'tip')} rises</span></div>
-        <div class="fig"><b>${Math.abs(turns).toFixed(2)}</b><span>motor turns, end to end</span></div>
-        <div class="fig"><b>${a.tFull.toFixed(2)} s</b><span>end to end at ${d.motor.p.params.cart} rpm (loaded)</span></div>
-        <div class="fig"><b class="${cls(pk)}">${Math.round(pk * 100)}%</b><span>peak holding torque${a.bands ? `, <b class="${cls(pkb)}">${Math.round(pkb * 100)}%</b> with bands` : ''}</span></div>
+        <div class="fig"><b>${a.rise.toFixed(1)}"</b><span>${esc(a.topPart?.p.name || 'tip')} rises${a.reach > a.rise + 0.5 ? `, moves ${a.reach.toFixed(1)}" sideways` : ''}</span></div>
+        ${pist ? `<div class="fig"><b>${Math.abs(a.span).toFixed(2)}"</b><span>of the ${d.motor.p.params.stroke}" stroke used</span></div>`
+          : `<div class="fig"><b>${Math.abs(turns).toFixed(2)}</b><span>motor turns, end to end</span></div>
+        <div class="fig"><b>${a.tFull.toFixed(2)} s</b><span>end to end at ${d.motor.p.params.cart} rpm (loaded)</span></div>`}
+        <div class="fig"><b class="${cls(pk)}">${Math.round(pk * 100)}%</b><span>${pist ? 'of the cylinder’s push (about 50 N at 100 psi)' : 'peak holding torque'}${a.bands ? `, <b class="${cls(pkb)}">${Math.round(pkb * 100)}%</b> with bands` : ''}</span></div>
       </div>
       <div class="mstop"><b>One way</b><span>${stopText(S.res.stops.plus)}</span></div>
       <div class="mstop"><b>Other way</b><span>${stopText(S.res.stops.minus)}</span></div>
-      <h3>Torque to hold it</h3>
+      <h3>${pist ? 'Force to hold it' : 'Torque to hold it'}</h3>
       <div class="chart" id="mo-chart"></div>
-      <div class="lg2"><span><i style="background:#4c8dff"></i>gravity</span>${a.bands ? '<span><i style="background:#3fb86b"></i>with rubber bands</span>' : ''}<span><i style="background:#ff5c5c"></i>${a.motors.length} motor${a.motors.length > 1 ? 's' : ''} at stall</span></div>
+      <div class="lg2"><span><i style="background:#4c8dff"></i>gravity</span>${a.bands ? '<span><i style="background:#3fb86b"></i>with rubber bands</span>' : ''}<span><i style="background:#ff5c5c"></i>${pist ? 'cylinder push' : `${a.motors.length} motor${a.motors.length > 1 ? 's' : ''} at stall`}</span></div>
       ${a.bands && pkb > pk * 1.3 && pkb > 0.15 ? '<p class="note warn">The rubber bands pull harder than gravity: the motors now work to hold the lift down. Use fewer or weaker bands, or anchor them closer to the pivot.</p>' : ''}
-      <p class="note">${(a.bands ? pkb : pk) > 0.85 ? 'The motors can barely hold this. Gear it down more, add a motor, or add rubber bands (String tool) pulling the lift up.' : (a.bands ? pkb : pk) > 0.5 ? 'Holds, but the motors will run hot when holding for long. Rubber bands help.' : 'The motors hold this easily.'} Uses the model’s masses and the ${d.motor.p.params.cart} rpm cartridge stall torque, without a game object.</p>`;
+      <p class="note">${pist ? ((a.bands ? pkb : pk) > 0.85 ? 'The cylinder can barely move this. Mount it further from the pivot, use two cylinders, or add rubber bands.' : 'The cylinder moves this easily.') + ' Pneumatics are all or nothing: it snaps to either end.' : (a.bands ? pkb : pk) > 0.85 ? 'The motors can barely hold this. Gear it down more, add a motor, or add rubber bands (String tool) pulling the lift up.' : (a.bands ? pkb : pk) > 0.5 ? 'Holds, but the motors will run hot when holding for long. Rubber bands help.' : 'The motors hold this easily.'}${pist ? '' : ''} Uses the model’s masses and the ${d.motor.p.params.cart} rpm cartridge stall torque, without a game object.</p>`;
   }
-  el.innerHTML = `<h2>Motion</h2><p class="sec">Pick a motor. The app turns it and works out everything that moves with it, until something hits.</p>
-    <div class="f"><label for="mo-m">Motor</label><select id="mo-m">${opts}</select></div>${body}
+  el.innerHTML = `<h2>Motion</h2><p class="sec">Pick a motor or a cylinder. The app drives it and works out everything that moves with it, until something hits.</p>
+    <div class="f"><label for="mo-m">Drive</label><select id="mo-m">${opts}</select></div>${body}
     <details><summary class="link" style="cursor:pointer;margin-top:12px">How the app reads your mechanism</summary>${guide}
-    <p class="note">${S.mech.bodies.size} rigid groups, ${S.mech.hinges.length} hinges, ${S.mech.gears.length} gear meshes found.</p></details>`;
+    <p class="note">${S.mech.bodies.size} rigid groups, ${S.mech.hinges.length} hinges, ${S.mech.sliders.length} slides, ${S.mech.gears.length + S.mech.racks.length} gear meshes, ${S.mech.pistons.length} cylinders found.</p></details>`;
   if (S.an) drawMoChart(); motionPose(S.idx);
 }
 function drawMoChart() {
   const box = $('#mo-chart'), a = mo.an; if (!box) return;
   const W = Math.max(260, box.clientWidth || 300), H = 150, pl = 34, pr = 8, pt = 8, pb = 22;
-  const xs = a.curve.map(c => c.θ * 180 / Math.PI), x0 = Math.min(...xs), x1 = Math.max(...xs) || 1;
+  const pist = mo.driver?.type === 'piston', xs = a.curve.map(c => pist ? c.θ : c.θ * 180 / Math.PI), x0 = Math.min(...xs), x1 = Math.max(...xs) > x0 ? Math.max(...xs) : x0 + 1;
   const ys = a.curve.flatMap(c => [Math.abs(c.tg), Math.abs(c.tg + c.tb)]).concat(a.cap * 1.05), ym = Math.max(...ys);
   const X = v => pl + (v - x0) / (x1 - x0 || 1) * (W - pl - pr), Y = v => pt + (1 - v / ym) * (H - pt - pb);
   const line = (f, col) => `<polyline fill="none" stroke="${col}" stroke-width="2" points="${a.curve.map((c, i) => `${X(xs[i]).toFixed(1)},${Y(f(c)).toFixed(1)}`).join(' ')}"/>`;
@@ -1059,8 +1173,8 @@ function drawMoChart() {
     <line x1="${pl}" x2="${W - pr}" y1="${Y(a.cap)}" y2="${Y(a.cap)}" stroke="#ff5c5c" stroke-dasharray="4 3"/>
     ${line(c => Math.abs(c.tg), '#4c8dff')}${a.bands ? line(c => Math.abs(c.tg + c.tb), '#3fb86b') : ''}
     <line id="mo-cur" data-x0="${pl}" data-w="${W - pl - pr}" x1="${pl}" x2="${pl}" y1="${pt}" y2="${H - pb}" stroke="#fff" stroke-opacity=".6"/>
-    <text x="${pl - 4}" y="${Y(a.cap) + 4}" text-anchor="end">${a.cap.toFixed(1)}</text><text x="${pl - 4}" y="${H - pb}" text-anchor="end">0</text>
-    <text x="${pl}" y="${H - 6}">${Math.round(x0)}°</text><text x="${W - pr}" y="${H - 6}" text-anchor="end">${Math.round(x1)}° motor</text></svg>`;
+    <text x="${pl - 4}" y="${Y(a.cap) + 4}" text-anchor="end">${pist ? Math.round(a.cap / 0.0254) : a.cap.toFixed(1)}</text><text x="${pl - 4}" y="${H - pb}" text-anchor="end">0</text>
+    <text x="${pl}" y="${H - 6}">${pist ? x0.toFixed(1) + '"' : Math.round(x0) + '°'}</text><text x="${W - pr}" y="${H - 6}" text-anchor="end">${pist ? x1.toFixed(1) + '" stroke' : Math.round(x1) + '° motor'}</text></svg>`;
 }
 $('#motion').addEventListener('input', e => { if (e.target.id === 'mo-t') { if (moPlay) motionPlay(); motionPose(+e.target.value); } });
 $('#motion').addEventListener('change', e => { if (e.target.id === 'mo-m') { const d = mo.drivers.find(x => x.motor.p.id === e.target.value); if (d) { motionRest(); runMotion(d); save(); renderMotion(); } } });
@@ -1100,17 +1214,24 @@ function renderLib() {
     const its = P.LIB.map((l, i) => [l, i]).filter(([l]) => l.cat === c && (!q || (l.name + ' ' + c).toLowerCase().includes(q)));
     if (!its.length) return '';
     const open = q || (libOpen.has(c) ? true : !libClosed.has(c) && !c.startsWith('VEX parts'));
-    return `<details data-cat="${esc(c)}"${open ? ' open' : ''}><summary>${esc(c.replace('VEX parts: ', 'VEX models: '))}<small>${its.length}</small></summary><div class="libgrid">${its.map(([l, i]) => `<button class="li" draggable="true" data-i="${i}" title="Add ${esc(l.name)}">${thumbs[i] ? `<img src="${thumbs[i]}" alt="">` : '<span class="ph"></span>'}${esc(l.name)}</button>`).join('')}</div></details>`;
+    return `<details data-cat="${esc(c)}"${open ? ' open' : ''}><summary>${esc(c.replace('VEX parts: ', 'VEX models: '))}<small>${its.length}</small></summary><div class="libgrid">${its.map(([l, i]) => `<button class="li" draggable="true" data-i="${i}" title="Add ${esc(l.name)}${keyOf(l.name) ? ` (${keyOf(l.name)})` : ''}">${thumbs[i] ? `<img src="${thumbs[i]}" alt="">` : '<span class="ph"></span>'}${esc(l.name)}</button>`).join('')}</div></details>`;
   }).join('') || '<p class="hint">No parts match.</p>';
+  if (curD) {
+    const pid = PR.design(curD)?.project, ds = pid ? PR.designsIn(pid).filter(d => d.id !== curD && (!q || d.name.toLowerCase().includes(q))) : [];
+    const open = q || !libClosed.has('__proj');
+    $('#lib').insertAdjacentHTML('afterbegin', `<details data-cat="__proj" class="projsec"${open ? ' open' : ''}><summary>From this project<small>${ds.length}</small></summary>${ds.length ? `<div class="libgrid">${ds.map(d => { const t = PR.thumb(d.id); return `<button class="li comp" draggable="true" data-d="${esc(d.id)}" title="Insert ${esc(d.name)}">${t ? `<img src="${t}" alt="">` : '<span class="ph"></span>'}${esc(d.name)}<em>${d.type === 'part' ? 'Part' : 'Robot'} · ${d.count}</em></button>`; }).join('')}</div>` : `<p class="hint">Parts you build in this project show up here, ready to drop into a robot. <button class="linkb" data-cmd2="newPart">New part design</button></p>`}</details>`);
+  }
 }
 const libOpen = new Set(), libClosed = new Set();
 $('#lib').addEventListener('toggle', e => { const c = e.target.dataset?.cat; if (!c || $('#libq').value) return; if (e.target.open) { libOpen.add(c); libClosed.delete(c); } else { libClosed.add(c); libOpen.delete(c); } }, true);
 $('#libq').oninput = renderLib;
-$('#lib').addEventListener('click', e => { const b = e.target.closest('.li'); if (b) { startPlace(+b.dataset.i); if (innerWidth <= 1000) $('#left').classList.remove('open'); } });
-$('#lib').addEventListener('dragstart', e => { const b = e.target.closest('.li'); if (b) e.dataTransfer.setData('text/plain', 'part:' + b.dataset.i); });
+$('#lib').addEventListener('click', e => { if (e.target.closest('[data-cmd2]')) return CMDS[e.target.closest('[data-cmd2]').dataset.cmd2](); const b = e.target.closest('.li'); if (b?.dataset.d) { startInsert(b.dataset.d); if (innerWidth <= 1000) $('#left').classList.remove('open'); return; } if (b) { startPlace(+b.dataset.i); if (innerWidth <= 1000) $('#left').classList.remove('open'); } });
+$('#lib').addEventListener('dragstart', e => { const b = e.target.closest('.li'); if (b) e.dataTransfer.setData('text/plain', b.dataset.d ? 'design:' + b.dataset.d : 'part:' + b.dataset.i); });
 vp.addEventListener('dragover', e => e.preventDefault());
 vp.addEventListener('drop', e => {
-  e.preventDefault(); const d = e.dataTransfer.getData('text/plain'); if (!d.startsWith('part:')) return;
+  e.preventDefault(); const d = e.dataTransfer.getData('text/plain');
+  if (d.startsWith('design:')) { startInsert(d.slice(7)); if (place?.comp) { placeMove(e); placeCommit(false); } return; }
+  if (!d.startsWith('part:')) return;
   const i = +d.slice(5); if (P.LIB[i].kind === 'plastic') return setTool('sketch');
   const h = pick(e); const at = h ? h.point : groundPoint(e); addPart(i, at);
 });
@@ -1137,16 +1258,28 @@ function makeThumbs(list = P.LIB.map((_, i) => i)) {
 }
 
 // outliner
+const outExp = new Set();
 function renderOutliner() {
-  const cats = [...new Set(parts.map(p => P.KINDS[p.kind].cat))];
-  $('#outl').innerHTML = parts.length ? cats.map(c => `<h3>${c}</h3>` + parts.filter(p => P.KINDS[p.kind].cat === c).map(p => `<div class="oi${sel.includes(p.id) ? ' on' : ''}" data-id="${esc(p.id)}"><span>${esc(p.name)}</span><small>${esc(P.sizeText(p).split(',')[0])}</small><button class="${p.hidden ? 'off' : ''}" data-eye aria-label="${p.hidden ? 'Show' : 'Hide'} ${esc(p.name)}" title="${p.hidden ? 'Show' : 'Hide'}">${p.hidden ? '○' : '●'}</button></div>`).join('')).join('') : '<p class="hint">No parts yet. Add some from the library.</p>';
+  const loose = parts.filter(p => !p.g), cats = [...new Set(loose.map(p => P.KINDS[p.kind].cat))];
+  const row = (p, cls = '') => `<div class="oi${cls}${sel.includes(p.id) ? ' on' : ''}" data-id="${esc(p.id)}"><span>${esc(p.name)}</span><small>${esc(P.sizeText(p).split(',')[0])}</small><button class="${p.hidden ? 'off' : ''}" data-eye aria-label="${p.hidden ? 'Show' : 'Hide'} ${esc(p.name)}" title="${p.hidden ? 'Show' : 'Hide'}">${p.hidden ? '○' : '●'}</button></div>`;
+  const comps = groups.length ? '<h3>Components</h3>' + groups.map(G => {
+    const ps = parts.filter(p => p.g === G.id), on = ps.every(p => sel.includes(p.id)), hid = ps.every(p => p.hidden), open = outExp.has(G.id);
+    return `<div class="oi grp${on ? ' on' : ''}" data-g="${esc(G.id)}"><button class="exp" data-exp aria-expanded="${open}" aria-label="Show parts">${open ? '▾' : '▸'}</button><span>${esc(G.name)}</span><small>${ps.length} parts</small><button class="${hid ? 'off' : ''}" data-eye aria-label="${hid ? 'Show' : 'Hide'} ${esc(G.name)}">${hid ? '○' : '●'}</button></div>` + (open ? ps.map(p => row(p, ' sub')).join('') : '');
+  }).join('') : '';
+  $('#outl').innerHTML = parts.length ? comps + cats.map(c => `<h3>${c}</h3>` + loose.filter(p => P.KINDS[p.kind].cat === c).map(p => `<div class="oi${sel.includes(p.id) ? ' on' : ''}" data-id="${esc(p.id)}"><span>${esc(p.name)}</span><small>${esc(P.sizeText(p).split(',')[0])}</small><button class="${p.hidden ? 'off' : ''}" data-eye aria-label="${p.hidden ? 'Show' : 'Hide'} ${esc(p.name)}" title="${p.hidden ? 'Show' : 'Hide'}">${p.hidden ? '○' : '●'}</button></div>`).join('')).join('') : '<p class="hint">No parts yet. Add some from the library.</p>';
 }
 $('#outl').addEventListener('click', e => {
   const row = e.target.closest('.oi'); if (!row) return; const id = row.dataset.id;
+  if (row.dataset.g) {
+    const gid = row.dataset.g, ids = groupIds(gid);
+    if (e.target.closest('[data-exp]')) { outExp.has(gid) ? outExp.delete(gid) : outExp.add(gid); return renderOutliner(); }
+    if (e.target.closest('[data-eye]')) return setHidden(ids, !ids.every(i => partById(i).hidden));
+    return select(ids);
+  }
   if (e.target.closest('[data-eye]')) return setHidden([id], !partById(id).hidden);
   select([id], e.shiftKey || e.ctrlKey || e.metaKey);
 });
-$('#outl').addEventListener('dblclick', e => { const row = e.target.closest('.oi'); if (row) { select([row.dataset.id]); frame(); } });
+$('#outl').addEventListener('dblclick', e => { const row = e.target.closest('.oi'); if (row) { select(row.dataset.g ? groupIds(row.dataset.g) : [row.dataset.id]); frame(); } });
 
 // properties
 function fieldHTML(p, [k, lab, type, ...o]) {
@@ -1154,19 +1287,27 @@ function fieldHTML(p, [k, lab, type, ...o]) {
   if (type === 'num') return `<div class="f"><label for="pf-${k}">${lab}</label><input id="pf-${k}" data-param="${k}" type="number" min="${o[0]}" max="${o[1]}" step="${o[2]}" value="${v}"></div>`;
   return `<div class="f"><label for="pf-${k}">${lab}</label><select id="pf-${k}" data-param="${k}">${o[0].map(([ov, ol]) => `<option value="${ov}"${String(ov) === String(v) ? ' selected' : ''}>${ol}</option>`).join('')}</select></div>`;
 }
+function colorHTML(ps) {
+  const cur = new Set(ps.map(p => p.color || '')), one = cur.size === 1 ? [...cur][0] : null;
+  return `<div class="f"><label>Colour</label><div class="swatches" role="group" aria-label="Colour">
+    <button data-color="" class="sw auto${one === '' ? ' on' : ''}" title="Real colours" aria-label="Real colours">Auto</button>
+    ${Object.entries(P.COLORS).map(([k, [n, h]]) => `<button data-color="${k}" class="sw${one === k ? ' on' : ''}" style="--c:#${h.toString(16).padStart(6, '0')}" title="${n}" aria-label="${n}"></button>`).join('')}</div></div>`;
+}
 function renderProps() {
   const el = $('#props');
+  const G = selGroup(); if (G) return renderComp(el, G);
   if (!sel.length) {
     const its = items(), mp = its.length ? A.massProps(its) : null;
     el.innerHTML = `<h2>Design</h2><p class="sec">${parts.length} parts${mp ? ` · ${f1(mp.M)} kg (${f1(lb(mp.M))} lb)` : ''}</p>
       <h3>Shortcuts</h3>
-      ${[['Space', 'Quick add a part by name'], ['S', 'String: rope or rubber band'], ['C', 'Place a C-channel'], ['R / T', 'While placing: turn / stand up'], ['[ / ]', 'Shorter / longer (Shift: 5 holes)'], ['B', 'Bolt tool'], ['Shift+B', 'Auto-bolt overlaps'], ['P', 'Sketch plastic'], ['Q / W / E', 'Select, move, rotate'], ['J', 'Joint: face onto face'], ['M', 'Measure'], ['L', 'Add a force'], ['Ctrl+D', 'Duplicate'], ['Shift+M', 'Mirror across centre'], ['Delete / X', 'Delete'], ['H / Alt+H', 'Hide / show all'], ['F', 'Fit to view'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Ctrl+Z', 'Undo'], ['Shift+A', 'Search parts']].map(([k, d]) => `<div class="rowi"><span>${d}</span><span>${k}</span></div>`).join('')}
+      ${[['Space', 'Find any part by name'], ['C / A / T', 'C-channel, angle, shaft'], ['N / K / D', 'Spacer, collar, standoff'], ['Y / O / U', 'Gear, omni wheel, motor'], ['Shift+S / Shift+T', 'Slide rail, slide truck'], ['B / V', 'Bolt / pivot bolt'], ['Shift+B', 'Auto-bolt overlaps'], ['S', 'String or rubber band'], ['[ / ]', 'Shorter / longer by a hole']].map(([k, d]) => `<div class="rowi"><span>${d}</span><kbd>${k}</kbd></div>`).join('')}
+      <button class="btn" data-a="keys" style="margin-top:8px">All shortcuts (?)</button>
       <p class="note">Mouse: left-drag orbits, right-drag or middle-drag pans, scroll zooms. On touch, one finger orbits and two fingers pan and zoom.</p>`;
     return;
   }
   if (sel.length > 1) {
     const ps = sel.map(partById), m = ps.reduce((a, p) => a + P.partMass(p), 0);
-    el.innerHTML = `<h2>${ps.length} parts selected</h2><p class="sec">${Math.round(m * 1000)} g together</p>
+    el.innerHTML = `<h2>${ps.length} parts selected</h2><p class="sec">${Math.round(m * 1000)} g together</p>${colorHTML(ps)}
       <div class="btns"><button class="btn" data-a="dup">Duplicate</button><button class="btn" data-a="mirror">Mirror</button><button class="btn" data-a="floor">Drop to floor</button><button class="btn" data-a="hide">Hide</button><button class="btn danger" data-a="del">Delete</button></div>
       ${arrayHTML()}`;
     return;
@@ -1182,6 +1323,7 @@ function renderProps() {
       ${K.fields.map(f => fieldHTML(p, f)).join('')}
       ${T.k ? `<div class="figs"><div class="fig"><b>${st > 0 ? '+' + st.toFixed(1) + '"' : 'slack'}</b><span>stretch (loop of ${T.rest}")</span></div><div class="fig"><b>${F.toFixed(1)} N</b><span>pull (${(F / 4.448).toFixed(1)} lb)</span></div></div>
         <p class="note">A rubber band looped between the end points stretches to twice the path length. Pull is approximate: weigh a band's stretch to check. Open Motion to see how much it helps a lift.</p>`
+        : T.chain ? '<p class="note">Chain links the sprockets it touches: click a sprocket, then the next one. They turn the same way, in tooth ratio, in Motion. Use it for intakes, conveyors and chain-bar lifts.</p>'
         : '<p class="note">Rope does not stretch. In Motion, travel stops when the rope goes tight. Use it to limit how far a mechanism moves, or as a winch line.</p>'}
       <div class="btns"><button class="btn" data-a="focus">Fit</button><button class="btn danger" data-a="del">Delete</button></div>`;
     return;
@@ -1190,6 +1332,7 @@ function renderProps() {
     ${p.kind === 'screw' ? `<p class="note">${+p.params.pivot ? 'Pivot: the parts this screw passes through can turn about it (a shoulder screw with a nylock nut). Motion uses it as a hinge.' : 'Locked: the parts it passes through are bolted together. Set Joint to Pivot to let them turn.'}</p>` : ''}
     <div class="f"><label for="pf-name">Name</label><input id="pf-name" type="text" value="${esc(p.name)}"></div>
     ${K.fields.map(f => fieldHTML(p, f)).join('')}
+    ${colorHTML([p])}
     <h3>Placement (inches, degrees)</h3>
     <div class="f"><label>Position</label><div class="xyz">${[0, 1, 2].map(i => `<input type="number" step="0.5" data-pos="${i}" aria-label="${'XYZ'[i]} position" value="${r4(p.pos[i])}">`).join('')}</div></div>
     <div class="f"><label>Rotation</label><div class="xyz">${['x', 'y', 'z'].map(a => `<input type="number" step="15" data-rot="${a}" aria-label="${a.toUpperCase()} rotation" value="${deg(e[a])}">`).join('')}</div></div>
@@ -1208,7 +1351,9 @@ function renderXform() {
   $$('[data-rot]').forEach(i => i.value = Math.round(THREE.MathUtils.radToDeg(e[i.dataset.rot]) * 100) / 100);
 }
 $('#props').addEventListener('change', e => {
-  const t = e.target; if (sel.length !== 1 && !t.id.startsWith('ar-')) return;
+  const t = e.target;
+  if (t.id === 'cp-name') { const G = selGroup(); if (G) act(() => G.name = t.value.trim() || G.name); return; }
+  if (t.id === 'cp-src') { const G = selGroup(); if (G && PR.design(G.src)) { PR.rename(G.src, t.value); renderProps(); renderLib(); } return; } if (sel.length !== 1 && !t.id.startsWith('ar-')) return;
   const p = partById(sel[0]); if (!p) return;
   if (t.dataset.param) { const k = t.dataset.param, num = typeof (P.LIB.find(l => l.kind === p.kind)?.params || {})[k] === 'number' || ['count', 'pivot'].includes(k); let v = num ? +t.value : t.value; if (num && t.type === 'number') v = Math.min(+t.max, Math.max(+t.min, v || +t.min)); act(() => p.params[k] = v); }
   else if (t.id === 'pf-name') act(() => p.name = t.value.trim() || P.label(p));
@@ -1220,8 +1365,12 @@ $('#props').addEventListener('change', e => {
   }
 });
 $('#props').addEventListener('click', e => {
+  const cb = e.target.closest('[data-color]');
+  if (cb) { const c = cb.dataset.color, ps = sel.map(partById).filter(p => p && p.kind !== 'string'); act(() => ps.forEach(p => { if (c) p.color = c; else delete p.color; })); return; }
+  const ca = e.target.closest('[data-ca]')?.dataset.ca;
+  if (ca) { const G = selGroup(); if (!G) return; ({ edit: () => editSource(G), update: () => updateGroups([G]), unlink: () => unlinkGroup(G), sel: () => {} })[ca]?.(); return; }
   const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
-  ({ dup: duplicate, mirror, floor: dropToFloor, del, focus: () => frame(), hide: () => { setHidden([...sel], true); select([]); },
+  ({ keys: openKeys, dup: duplicate, mirror, floor: dropToFloor, del, focus: () => frame(), hide: () => { setHidden([...sel], true); select([]); },
      array: () => arrayCopy(Math.min(50, +$('#ar-n').value || 1), ['x', 'y', 'z'].map(k => +$('#ar-' + k).value || 0)) })[a]?.();
 });
 
@@ -1291,7 +1440,7 @@ $('#an-stress').addEventListener('click', e => {
   const s = e.target.closest('[data-sel]'); if (s) { select([s.dataset.sel]); return; }
   const d = e.target.closest('[data-lf=del]'); if (d) { const id = d.closest('.load').dataset.id; act(() => loads = loads.filter(l => l.id !== id)); }
 });
-function save() { try { localStorage.setItem(KEY, JSON.stringify(project())); } catch { } }
+function save() { if (curD && !opening) PR.save(curD, project(), false); }
 
 // analysis: drive and friction
 function modelDrive() {
@@ -1429,18 +1578,23 @@ function openModal(title, text, editable) {
   $('#m-title').textContent = title; $('#m-text').value = text; $('#m-text').readOnly = !editable; $('#m-ok').hidden = !editable; $('#modal').hidden = false; $('#m-text').focus(); if (!editable) $('#m-text').select();
 }
 $('#m-cancel').onclick = () => $('#modal').hidden = true;
-$('#m-ok').onclick = () => { try { loadProject(JSON.parse($('#m-text').value)); $('#modal').hidden = true; toast('Design loaded'); } catch (e) { toast('Could not read that: ' + e.message); } };
-$('#file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { loadProject(JSON.parse(await f.text())); toast(`Opened ${f.name}`); } catch (err) { toast('Could not open: ' + err.message); } e.target.value = ''; };
+$('#m-ok').onclick = () => { try { const o = checkDesign(JSON.parse($('#m-text').value)); newDesign(o.type || 'robot', o.name || 'Pasted design', o); $('#modal').hidden = true; toast('Design added to this project'); } catch (e) { toast('Could not read that: ' + e.message); } };
+$('#file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const o = checkDesign(JSON.parse(await f.text())); newDesign(o.type || 'robot', o.name || f.name.replace(/\.json$/i, ''), o); toast(`Opened ${f.name} as a new design`); } catch (err) { toast('Could not open: ' + err.message); } e.target.value = ''; };
+function checkDesign(o) { if (!o || !Array.isArray(o.parts)) throw new Error('Not a VEX build sim design'); for (const p of o.parts) if (!P.KINDS[p.kind]) throw new Error(`Unknown part kind: ${p.kind}`); return o; }
 function saveFile() {
-  const blob = new Blob([JSON.stringify(project(), null, 1)], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'vex-robot.json';
-  try { a.click(); toast('Saved vex-robot.json'); } catch { copyText(JSON.stringify(project()), 'Design copied as JSON'); }
+  const d = PR.design(curD), fn = (d?.name || 'vex-robot').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() + '.json';
+  const blob = new Blob([JSON.stringify({ ...project(), name: d?.name, type: d?.type }, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fn;
+  try { a.click(); toast('Saved ' + fn); } catch { copyText(JSON.stringify(project()), 'Design copied as JSON'); }
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 const CMDS = {
-  new: () => { pushUndo(); parts = []; loads = []; sel = []; changed(); toast('New design. Ctrl+Z brings the old one back.'); },
-  starter: () => { loadProject(starter(uid)); toast('Starter robot loaded'); },
-  fourbar: () => { loadProject(fourBar(uid)); const r = findBolts(null); if (r.added.length) { pushNamed(r.added); changed(); } openTab('right', 'motion'); toast(`Four-bar lift: ${boltMsg(r)}. Press Play in Motion.`); },
+  new: () => newDesign('robot'), newPart: () => newDesign('part'), makePart, home: showHome,
+  insert: () => { if (!curD) return; openTab('left', 'lib'); if (innerWidth <= 1000) $('#left').classList.add('open'); libClosed.delete('__proj'); $('#libq').value = ''; renderLib(); $('#lib .projsec')?.scrollIntoView({ block: 'start' }); },
+  starter: () => { newDesign('robot', 'Starter robot', starter(uid)); toast('Starter robot loaded'); },
+  fourbar: () => { newDesign('part', 'Four-bar lift', fourBar(uid)); const r = findBolts(null); if (r.added.length) { pushNamed(r.added); changed(); } openTab('right', 'motion'); toast(`Four-bar lift: ${boltMsg(r)}. Press Play in Motion.`); },
+  slide: () => { newDesign('part', 'Slide lift', slideLift(uid)); const r = findBolts(null); if (r.added.length) { pushNamed(r.added); changed(); } openTab('right', 'motion'); toast(`Slide lift: ${boltMsg(r)}. Press Play in Motion.`); },
+  claw: () => { newDesign('part', 'Pneumatic claw', claw(uid)); const r = findBolts(null); if (r.added.length) { pushNamed(r.added); changed(); } openTab('right', 'motion'); toast(`Pneumatic claw: ${boltMsg(r)}. Press Play in Motion.`); },
   open: () => $('#file').click(), save: saveFile,
   copy: () => copyText(JSON.stringify(project()), 'Design copied as JSON'),
   paste: () => openModal('Paste a design', '', true),
@@ -1465,13 +1619,14 @@ $('#tgl-left').onclick = () => { $('#left').classList.toggle('open'); $('#right'
 $('#tgl-right').onclick = () => { $('#right').classList.toggle('open'); $('#left').classList.remove('open'); };
 
 addEventListener('keydown', e => {
+  if (!$('#home').hidden) { if (e.key === 'Escape' && curD) hideHome(); return; }
   if (e.target.matches('input,textarea,select') || !$('#modal').hidden) { if (e.key === 'Escape') $('#modal').hidden = true; return; }
   if (mode === 'auton') return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (place && !mod) {
     if (k === 'r') { place.yaw = (place.yaw + (e.shiftKey ? 3 : 1)) % 4; return; }
     if (k === 't') { place.tilt = (place.tilt + 1) % 4; return; }
-    if (k === '[' || k === ']') { placeLength((k === ']' ? 1 : -1) * (e.shiftKey ? 5 : 1)); return; }
+    if ((k === '[' || k === ']') && !place.comp) { placeLength((k === ']' ? 1 : -1) * (e.shiftKey ? 5 : 1)); return; }
     if (k === 'escape') { cancelModes(); return; }
   }
   if (stringing) {
@@ -1485,11 +1640,14 @@ addEventListener('keydown', e => {
     if (k === 'escape') { cancelModes(); return; }
   }
   if (k === ' ') { e.preventDefault(); openQuick(); return; }
+  if (!mod && k === 'i') { CMDS.insert(); return; }
   if (!mod && (k === '[' || k === ']' || k === '{' || k === '}')) { changeLength((k === ']' || k === '}' ? 1 : -1) * (e.shiftKey ? 5 : 1)); return; }
   if (!mod && k === 'b') { if (e.shiftKey) autoBolt(); else setTool('bolt'); return; }
+  if (!mod && k === 'v') { setTool('pivot'); return; }
+  if (!mod && !e.altKey) { const name = QUICK[(e.shiftKey ? 'Shift+' : '') + k]; if (name) { const i = P.LIB.findIndex(l => l.name === name); if (i >= 0) { startPlace(i); hint(`Placing ${name}: click to drop it. R turns it, T stands it up, [ and ] change length, Esc stops.`); } return; } }
+  if (!mod && e.key === '?') { openKeys(); return; }
   if (!mod && k === 'p') { setTool('sketch'); return; }
   if (!mod && k === 's') { setTool('string'); return; }
-  if (!mod && k === 'c') { startPlace(P.LIB.findIndex(l => l.kind === 'channel')); return; }
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if (mod && k === 'y') { e.preventDefault(); redo(); }
   else if (mod && k === 'd') { e.preventDefault(); duplicate(); }
@@ -1513,6 +1671,217 @@ addEventListener('keydown', e => {
   else if (k === 'escape') { if (tool !== 'select') setTool('select'); else select([]); clearMeasure(); cancelModes(); }
 });
 
+/* ---------- projects, designs and components ---------- */
+// A design is a robot or a part (a subsystem). Inserting a design copies its parts in as a
+// component: they move as one, and update when the part design changes.
+const groupIds = gid => parts.filter(p => p.g === gid).map(p => p.id);
+const groupOf = gid => groups.find(G => G.id === gid);
+function groupName(base) { let n = 1; const names = new Set(groups.map(G => G.name)); while (names.has(`${base} ${n}`)) n++; return `${base} ${n}`; }
+function selGroup() {
+  if (!sel.length) return null; const g = partById(sel[0])?.g; if (!g) return null;
+  const ids = groupIds(g); return ids.length === sel.length && sel.every(id => partById(id)?.g === g) ? groupOf(g) || null : null;
+}
+const isStale = G => { const d = PR.design(G.src); return !!d && d.updated > G.ver; };
+function renderComp(el, G) {
+  const ps = parts.filter(p => p.g === G.id), d = PR.design(G.src), m = ps.reduce((a, p) => a + P.partMass(p), 0), stale = isStale(G);
+  el.innerHTML = `<h2>${esc(G.name)}</h2><p class="sec">Component · ${ps.length} parts · ${Math.round(m * 1000)} g</p>
+    <div class="f"><label for="cp-name">Name here</label><input id="cp-name" type="text" value="${esc(G.name)}"></div>
+    ${d ? `<div class="f"><label for="cp-src">Part design</label><input id="cp-src" type="text" value="${esc(d.name)}"></div>
+      <p class="note ${stale ? 'warn' : ''}">${stale ? `${esc(d.name)} changed after you added it. Update brings the changes in (edits made to it inside this design are replaced).` : `Linked to the part design ${esc(d.name)}. Edit it there and every design that uses it can update.`}</p>
+      <div class="btns">${stale ? '<button class="btn pri" data-ca="update">Update</button>' : ''}<button class="btn${stale ? '' : ' pri'}" data-ca="edit">Edit ${esc(d.name)}</button></div>`
+    : '<p class="note">The part design it came from was deleted. These parts stay here.</p>'}
+    ${colorHTML(ps)}
+    <div class="btns"><button class="btn" data-a="dup">Duplicate</button><button class="btn" data-a="floor">Drop to floor</button><button class="btn" data-a="hide">Hide</button><button class="btn" data-ca="unlink">Unlink</button><button class="btn danger" data-a="del">Delete</button></div>
+    <p class="hint">Press W to move it as one piece. Click one of its parts again to pick just that part. Unlink turns it into plain parts.</p>`;
+}
+function startInsert(did) {
+  const d = PR.design(did), data = PR.read(did);
+  if (!d) return;
+  if (did === curD) return toast('A design cannot go inside itself.');
+  const src = (data?.parts || []).filter(p => P.KINDS[p.kind] && p.kind !== 'string');
+  if (!src.length) return toast(`${d.name} is empty. Open it and add parts first.`);
+  cancelModes(); $('#empty').hidden = true;
+  const g = new THREE.Group(), box = new THREE.Box3();
+  for (const p of src) { const m = ghostOf({ ...p, params: { ...P.LIB.find(l => l.kind === p.kind)?.params, ...p.params } }); m.position.fromArray(p.pos); m.quaternion.fromArray(p.quat); m.updateMatrixWorld(); box.expandByObject(m); g.add(m); }
+  const c = box.getCenter(new V()), o = new V(Math.round(c.x * 2) / 2, box.min.y, Math.round(c.z * 2) / 2);
+  for (const m of g.children) m.position.sub(o);
+  g.visible = false; scene.add(g);
+  place = { comp: { did, data, o }, name: d.name, yaw: 0, tilt: 0, pose: null, ghost: g, bb: box.clone().translate(o.clone().negate()) };
+  hint(`Adding ${d.name}: click to drop it. R turns it, T tips it, Shift-click adds another, Esc stops. Holes that line up bolt together.`);
+}
+const mat = p => new THREE.Matrix4().compose(new V(...p.pos), new THREE.Quaternion(...p.quat), new V(1, 1, 1));
+// Copy a design's parts in, moved by G, as component gid.
+function instantiate(data, G, gid) {
+  const map = new Map(data.parts.map(p => [String(p.id), uid()])), pos = new V(), q = new THREE.Quaternion(), sc = new V();
+  return data.parts.filter(p => P.KINDS[p.kind]).map(p => {
+    const n = { ...structuredClone(p), id: map.get(String(p.id)), g: gid, sid: String(p.id), params: { ...P.LIB.find(l => l.kind === p.kind)?.params, ...p.params } };
+    if (p.kind !== 'string') { G.clone().multiply(mat(p)).decompose(pos, q, sc); n.pos = pos.toArray().map(r4); n.quat = q.toArray().map(v => Math.round(v * 1e6) / 1e6); }
+    if (n.link) n.link = map.get(String(n.link)) || n.link;
+    if (n.kind === 'string') n.params.anchors = n.params.anchors.map(a => ({ ...a, partId: map.get(String(a.partId)) ?? a.partId }));
+    return n;
+  });
+}
+function insertCommit(keep) {
+  const { did, data, o } = place.comp, d = PR.design(did);
+  const G = new THREE.Matrix4().compose(place.pose.pos, place.pose.quat, new V(1, 1, 1)).multiply(new THREE.Matrix4().makeTranslation(-o.x, -o.y, -o.z));
+  const gid = uid(), add = instantiate(data, G, gid), ids = add.map(p => p.id);
+  act(() => { parts.push(...add); groups.push({ id: gid, name: groupName(d.name), src: did, ver: d.updated }); });
+  if (!keep) { cancelModes(); select(ids); }
+  afterDrop(ids, `Added ${d.name}. `);
+}
+function updateGroups(list) {
+  list = list.filter(G => PR.design(G.src)); if (!list.length) return;
+  pushUndo(); const fresh = [];
+  for (const G of list) {
+    const data = PR.read(G.src), d = PR.design(G.src); if (!data) continue;
+    const mine = parts.filter(p => p.g === G.id), byS = new Map(data.parts.map(p => [String(p.id), p]));
+    const a = mine.find(p => p.kind !== 'string' && byS.has(p.sid));
+    const M = a ? mat(a).multiply(mat(byS.get(a.sid)).invert()) : new THREE.Matrix4();
+    const add = instantiate(data, M, G.id), old = new Set(mine.map(p => p.id)), bySid = new Map(add.map(p => [p.sid, p.id]));
+    const remap = id => old.has(id) ? bySid.get(partById(id)?.sid) : id;
+    for (const s2 of parts.filter(p => p.kind === 'string' && !old.has(p.id))) s2.params.anchors = s2.params.anchors.map(x => ({ ...x, partId: remap(x.partId) })).filter(x => x.partId);
+    loads = loads.map(L => ({ ...L, partId: remap(L.partId) })).filter(L => L.partId);
+    parts = parts.filter(p => !old.has(p.id)); parts.push(...add); G.ver = d.updated; fresh.push(...add.map(p => p.id));
+  }
+  sel = sel.filter(id => partById(id)); changed(); $('#upbar').hidden = true;
+  afterDrop(fresh, `Updated ${list.length === 1 ? list[0].name : list.length + ' components'}. `);
+}
+function unlinkGroup(G) {
+  act(() => { for (const p of parts) if (p.g === G.id) { delete p.g; delete p.sid; } groups = groups.filter(x => x !== G); });
+  toast(`${G.name} is now plain parts`);
+}
+function editSource(G) { const from = curD; flushSave(); openDesign(G.src); returnTo = from; renderCrumb(); toast(`Editing ${PR.design(G.src).name}. Changes reach the robot when you go back and update.`); }
+function makePart() {
+  if (!curD) return;
+  const ids = [...new Set([...sel, ...hardwareOf(sel).carry])].filter(id => partById(id) && partById(id).kind !== 'string');
+  if (!ids.length) return toast('Select the parts first (Shift-click to pick several), then make a part from them.');
+  const ps = ids.map(partById), d = PR.addDesign(PR.design(curD).project, 'Part', 'part', { app: 'vex-build-sim', version: 1, parts: ps.map(p => { const c = structuredClone(p); delete c.g; delete c.sid; return c; }), loads: [], groups: [] });
+  const gid = uid();
+  act(() => { ps.forEach(p => { p.g = gid; p.sid = p.id; }); groups.push({ id: gid, name: groupName(d.name), src: d.id, ver: d.updated }); });
+  select(ids); renderLib(); toast(`Made the part design “${d.name}” from ${ids.length} parts. Name it in Properties.`);
+  openTab('right', 'props'); setTimeout(() => { const i = $('#cp-src'); i?.focus(); i?.select(); }, 50);
+}
+
+function openDesign(id, keepReturn) {
+  const d = PR.design(id); if (!d) return;
+  if (curD && curD !== id) { flushSave(); snapThumb(); }
+  const data = PR.read(id) || { parts: [] };
+  cancelModes(); if (typeof motionRest === 'function' && mo) motionRest();
+  curD = id; opening = true;
+  try { loadProject(data, false); } catch (e) { toast('Could not open it: ' + e.message); loadProject({ parts: [] }, false); }
+  opening = false; dirty = false; undoS = []; redoS = [];
+  if (!keepReturn) returnTo = null;
+  PR.index().last = id; PR.saveIndex();
+  typeModes(d); renderCrumb(); renderLib(); hideHome(); staleBar();
+  document.title = `${d.name} – VEX build sim`;
+}
+function typeModes(d) {
+  if (d.type === 'part' && mode !== 'build') setMode('build');
+  $$('.modes button').forEach(b => b.hidden = d.type === 'part' && b.dataset.mode !== 'build');
+}
+function newDesign(type, name, data) {
+  const pid = (!$('#home').hidden && homeProj && PR.project(homeProj)) ? homeProj : PR.design(curD)?.project || PR.index().projects[0].id;
+  const d = PR.addDesign(pid, name || (type === 'part' ? 'Part' : 'Robot'), type, data ? { ...data, name: undefined, type: undefined } : null);
+  openDesign(d.id);
+  if (!name) {
+    const i = $('#cr-name'); setTimeout(() => { i.focus(); i.select(); }, 30);
+    toast(type === 'part' ? 'New part design: type a name, then build it. Robots in this project can insert it.' : 'New robot: add parts from the library, or drop in parts you built in this project.');
+  }
+  return d;
+}
+function renderCrumb() {
+  const d = PR.design(curD); $('#crumb').hidden = !d; if (!d) return;
+  $('#cr-proj').textContent = PR.project(d.project)?.name || 'Project';
+  $('#cr-name').value = d.name;
+  const t = $('#cr-type'); t.textContent = d.type === 'part' ? 'Part' : 'Robot'; t.className = 'badge ' + d.type;
+  const r = returnTo && PR.design(returnTo); $('#cr-back').hidden = !r; if (r) $('#cr-back').textContent = `← Back to ${r.name}`;
+}
+$('#cr-name').onchange = e => { PR.rename(curD, e.target.value); renderCrumb(); document.title = `${PR.design(curD).name} – VEX build sim`; };
+$('#cr-name').onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); };
+$('#cr-proj').onclick = () => showHome();
+$('#cr-back').onclick = () => { const r = returnTo; openDesign(r); };
+$('#cr-type').onclick = () => { const d = PR.design(curD); d.type = d.type === 'part' ? 'robot' : 'part'; PR.saveIndex(); typeModes(d); renderCrumb(); toast(d.type === 'part' ? 'This is now a part design: build mode only' : 'This is now a robot: Check and Auton are on'); };
+function staleBar() {
+  const st = groups.filter(isStale), el = $('#upbar'); el.hidden = !st.length; if (!st.length) return;
+  el.innerHTML = `<span>${st.length === 1 ? `<b>${esc(PR.design(st[0].src).name)}</b> changed since you added it.` : `${st.length} components changed since you added them.`}</span><button class="btn pri sm" data-up>Update${st.length > 1 ? ' all' : ''}</button><button class="btn sm" data-later>Later</button>`;
+}
+$('#upbar').onclick = e => { if (e.target.closest('[data-up]')) updateGroups(groups.filter(isStale)); else if (e.target.closest('[data-later]')) $('#upbar').hidden = true; };
+
+// A small picture of the design for the home screen and the library.
+function snapThumb() {
+  if (!curD || canvas.width < 20) return;
+  const vis = parts.filter(p => !p.hidden && p.kind !== 'string'); if (!vis.length) { PR.setThumb(curD, ''); return; }
+  const box = new THREE.Box3(); for (const p of vis) { const m = meshes.get(p.id); if (m) box.expandByObject(m); }
+  const W = 320, H = 200, sw = canvas.width, sh = canvas.height; let cw = sw, ch = sw * H / W; if (ch > sh) { ch = sh; cw = sh * W / H; }
+  const c = new THREE.PerspectiveCamera(30, sw / sh, 0.1, 3000), ctr = box.getCenter(new V()), rad = Math.max(1, box.getSize(new V()).length() / 2);
+  c.position.copy(ctr).add(new V(1, 0.75, 1.25).normalize().multiplyScalar(rad / Math.sin(THREE.MathUtils.degToRad(15)) * sh / ch * 0.95)); c.lookAt(ctr);
+  const hide = [grid1, grid2, overlay, feaG, tc, pivot].filter(o => o.visible); hide.forEach(o => o.visible = false);
+  const gh = place?.ghost; if (gh) gh.visible = false;
+  renderer.render(scene, c);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+  const gr = g.createRadialGradient(W / 2, H * 0.4, 10, W / 2, H / 2, W * 0.7); gr.addColorStop(0, '#3a3e46'); gr.addColorStop(1, '#202226'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.drawImage(canvas, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, W, H);
+  hide.forEach(o => o.visible = true);
+  try { PR.setThumb(curD, cv.toDataURL('image/jpeg', 0.8)); } catch { }
+}
+addEventListener('visibilitychange', () => { if (document.hidden) { flushSave(); snapThumb(); } });
+addEventListener('pagehide', () => flushSave());
+
+/* home screen */
+let homeProj = null;
+const armed = new Set();   // delete buttons waiting for a second click
+function showHome() {
+  if (curD) { flushSave(); snapThumb(); }
+  cancelModes(); armed.clear();
+  homeProj = homeProj && PR.project(homeProj) ? homeProj : PR.design(curD)?.project || PR.index().projects[0].id;
+  renderHome(); $('#home').hidden = false;
+}
+function hideHome() { $('#home').hidden = true; }
+function renderHome() {
+  const ix = PR.index(), pr = PR.project(homeProj), ds = PR.designsIn(homeProj), cd = PR.design(curD);
+  $('#h-projs').innerHTML = ix.projects.map(p => `<button class="hp${p.id === homeProj ? ' on' : ''}" data-p="${esc(p.id)}"><span>${esc(p.name)}</span><small>${PR.designsIn(p.id).length}</small></button>`).join('');
+  $('#h-pname').value = pr.name;
+  $('#h-pdel').textContent = armed.has('p' + pr.id) ? 'Click again to delete the project and its designs' : 'Delete project';
+  $('#h-back').hidden = !cd; if (cd) $('#h-back').innerHTML = `Continue <b>${esc(cd.name)}</b> <span aria-hidden="true">→</span>`;
+  const used = new Map();   // part design id -> names of designs that use it
+  for (const d of ds) for (const G of (PR.read(d.id)?.groups || [])) { if (!used.has(G.src)) used.set(G.src, new Set()); used.get(G.src).add(d.name); }
+  $('#h-designs').innerHTML = ds.length ? ds.map(d => {
+    const t = PR.thumb(d.id), u = used.get(d.id);
+    return `<div class="hcard${d.id === curD ? ' cur' : ''}" data-d="${esc(d.id)}">
+      <button class="hthumb" data-open aria-label="Open ${esc(d.name)}">${t ? `<img src="${t}" alt="">` : '<span class="ph"></span>'}<span class="badge ${d.type}">${d.type === 'part' ? 'Part' : 'Robot'}</span></button>
+      <input class="hname" value="${esc(d.name)}" aria-label="Name of ${esc(d.name)}" data-rn>
+      <small>${d.count} parts · edited ${PR.ago(d.updated)}${u ? ` · used in ${esc([...u].join(', '))}` : ''}</small>
+      <div class="hacts"><button class="btn sm pri" data-open>Open</button><button class="btn sm" data-dup>Duplicate</button><button class="btn sm danger" data-del>${armed.has(d.id) ? 'Sure?' : 'Delete'}</button></div></div>`;
+  }).join('') : '<p class="hint">No designs here yet. Start a part or a robot above, or open an example below.</p>';
+}
+$('#home').addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('#h-back')) return hideHome();
+  const pb = t.closest('[data-p]'); if (pb) { homeProj = pb.dataset.p; armed.clear(); return renderHome(); }
+  if (t.closest('#h-newproj')) { homeProj = PR.addProject('New project').id; renderHome(); const i = $('#h-pname'); i.focus(); i.select(); return; }
+  if (t.closest('#h-pdel')) {
+    const k = 'p' + homeProj; if (!armed.has(k)) { armed.clear(); armed.add(k); return renderHome(); }
+    if (PR.design(curD)?.project === homeProj) closeDesign();
+    PR.removeProject(homeProj); homeProj = PR.index().projects[0].id; armed.clear(); return renderHome();
+  }
+  const nb = t.closest('[data-new]'); if (nb) { const n = nb.dataset.new; return n === 'file' ? $('#file').click() : CMDS[n] && n !== 'new' ? CMDS[n]() : newDesign(n); }
+  const card = t.closest('.hcard'); if (!card) return; const id = card.dataset.d;
+  if (t.closest('[data-open]')) return openDesign(id);
+  if (t.closest('[data-dup]')) { flushSave(); PR.duplicate(id); return renderHome(); }
+  if (t.closest('[data-del]')) {
+    if (!armed.has(id)) { armed.clear(); armed.add(id); return renderHome(); }
+    if (id === curD) closeDesign();
+    PR.removeDesign(id); armed.clear(); return renderHome();
+  }
+});
+$('#home').addEventListener('dblclick', e => { const c = e.target.closest('.hcard'); if (c && !e.target.closest('input,button:not(.hthumb)')) openDesign(c.dataset.d); });
+$('#home').addEventListener('change', e => {
+  if (e.target.id === 'h-pname') { PR.rename(homeProj, e.target.value); renderHome(); renderCrumb(); }
+  else if (e.target.dataset.rn !== undefined) { const id = e.target.closest('.hcard').dataset.d; PR.rename(id, e.target.value); if (id === curD) renderCrumb(); }
+});
+$('#home').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) e.target.blur(); });
+function closeDesign() { curD = null; returnTo = null; opening = true; loadProject({ parts: [] }, false); opening = false; renderCrumb(); document.title = 'VEX build sim'; }
+
 /* ---------- render loop ---------- */
 const mlab = $('#mlabel');
 renderer.setAnimationLoop(() => {
@@ -1523,15 +1892,18 @@ renderer.setAnimationLoop(() => {
     const m = mPts[0].clone().lerp(mPts[1], 0.5).project(cam);
     mlab.style.left = ((m.x + 1) / 2 * vp.clientWidth) + 'px'; mlab.style.top = ((1 - m.y) / 2 * vp.clientHeight) + 'px';
   }
+  if (hdlG.children.length === 2) {
+    const a = hdlG.children[1].position.clone().project(cam), lab = $('#szlabel');
+    lab.style.left = ((a.x + 1) / 2 * vp.clientWidth + 14) + 'px'; lab.style.top = ((1 - a.y) / 2 * vp.clientHeight - 14) + 'px';
+  }
   renderer.render(scene, cam);
 });
 
 /* ---------- start ---------- */
 resize();
-let loaded = false;
-try { const s = localStorage.getItem(KEY); if (s) { loadProject(JSON.parse(s), false); loaded = true; } } catch { }
-if (!loaded) loadProject(starter(uid), false);
+{ const last = PR.index().last; if (last && PR.design(last)) openDesign(last, true); else { opening = true; loadProject({ parts: [] }, false); opening = false; } }
 undoS = []; redoS = [];
+showHome();
 setTool('select'); renderLib(); openSub('mass');
 $$('#right .tabs button').forEach(b => b.hidden = !b.dataset.modes.split(' ').includes(mode));
 $('#loading').hidden = true;
@@ -1554,4 +1926,4 @@ setTimeout(makeThumbs, 50);
   for (let i = 0; i < rest.length; i += 8) { const b = rest.slice(i, i + 8); await Promise.all(b.map(get)); makeThumbs(b.map(idx)); }
   sync();
 })();
-window.__vexsim = { fourbar: () => CMDS.fourbar(), get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO };
+window.__vexsim = { fourbar: () => CMDS.fourbar(), CMDS, get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO, get groups() { return groups; }, get sel() { return sel; }, PR, hdlG };

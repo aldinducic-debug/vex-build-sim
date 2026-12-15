@@ -57,3 +57,35 @@ export function fourBar(uid) {
   add('Coupler', 'bar', bar(11), [2 * t, 2, 6], q([0, 1, 0], [1, 0, 0]));
   return { name: 'Four-bar lift', parts: P, loads: [], autobolt: true };
 }
+
+// Linear slide lift: a stage rides on a slide rail and a motor drives it with a rack and pinion.
+export function slideLift(uid) {
+  const P = [], t = 0.04;
+  const add = (name, kind, params, pos, quat = I) => { const p = { id: uid(), name, kind, params, pos, quat }; P.push(p); return p; };
+  const up = q([0, 1, 0], [1, 0, 0]);   // runs up, faces +x
+  add('Base plate', 'bar', { across: 10, holes: 16, mat: 'alu' }, [-3, 0.75 - t, 4], q([1, 0, 0], [0, 1, 0]));
+  add('Brain', 'brain', {}, [-2, 0.75, 1.5]);
+  add('Tower', 'bar', { across: 1, holes: 18, mat: 'alu' }, [0, 1, 0], up);
+  add('Slide rail', 'rail', { holes: 16 }, [t, 1.5, 0], up);
+  add('Slide truck', 'truck', { holes: 4 }, [t, 3, 0], up);
+  add('Carriage', 'bar', { across: 5, holes: 12, mat: 'alu' }, [0.6, 3, 0], up);
+  add('Rack', 'rack', { holes: 10 }, [0.6 + t, 3, 1], up);
+  const px = 0.6 + t + 0.528 + 0.25;   // pitch line + 12T pitch radius
+  add('Lift pinion', 'gear', { teeth: 12 }, [px, 7, 1], q([0, 0, 1], [0, 1, 0]));
+  add('Lift shaft', 'shaft', { size: 0.125, len: 3 }, [px, 7, 3.7], q([0, 0, -1], [0, 1, 0]));
+  add('Lift motor', 'motor', { watt: 11, cart: 200, role: 'lift' }, [px, 7, 3.6], q([0, 0, -1], [0, 1, 0]));
+  add('Motor mount', 'bar', { across: 3, holes: 17, mat: 'alu' }, [1.9, 1, 3.6], q([0, 1, 0], [0, 0, 1]));
+  return { name: 'Slide lift', parts: P, loads: [] };
+}
+
+// Pneumatic claw: a finger on one pivot, opened and closed by a cylinder.
+export function claw(uid) {
+  const P = [], t = 0.04;
+  const add = (name, kind, params, pos, quat = I) => { const p = { id: uid(), name, kind, params, pos, quat }; P.push(p); return p; };
+  add('Base plate', 'bar', { across: 10, holes: 16, mat: 'alu' }, [-3, 0.75 - t, 4], q([1, 0, 0], [0, 1, 0]));
+  add('Brain', 'brain', {}, [-2, 0.75, 1.5]);
+  add('Post', 'bar', { across: 1, holes: 8, mat: 'alu' }, [0, 1, 0], q([0, 1, 0], [1, 0, 0]));
+  add('Claw finger', 'bar', { across: 1, holes: 8, mat: 'alu' }, [t, 4.5, 0], q([0, 0, 1], [1, 0, 0]));
+  add('Claw cylinder', 'cylinder', { stroke: 2, state: 'in' }, [0.4, 1.05, 3], q([0, 1, 0], [1, 0, 0]));
+  return { name: 'Pneumatic claw', parts: P, loads: [] };
+}

@@ -4,8 +4,16 @@ A 3D workspace in the browser for designing VEX robots, checking them with engin
 
 ## What it does
 
+**Projects, parts and robots** (the home screen, like Fusion 360)
+- The app opens on a home screen. Make projects, and inside each one make **part designs** (a claw, a lift, a drive side) and **robot designs**.
+- **Insert** (I) drops a part design from the same project into a robot as one component. The first click selects the whole component and a second click selects one part inside it.
+- Edit a part design and every robot that uses it shows an **Update** bar. **Make part** turns a selection into a new part design. **Unlink** turns a component back into loose parts.
+- Cards show a picture of each design, when it was edited and which robots use it. Everything saves in the browser.
+
 **Design in 3D**
-- Part library with thumbnails: C-channels (1×2×1, 1×3×1, 1×5×1), angles, flat bars, plates, standoffs, 1/8" and 1/4" shafts, 12–84 tooth gears, bearings, omni and traction wheels, V5 11W and 5.5W motors (100/200/600 rpm cartridges), Brain, battery, radio, pneumatic cylinders and tanks.
+- Part library with thumbnails: C-channels (1×2×1, 1×3×1, 1×5×1), angles, flat bars, plates, standoffs, 1/8" and 1/4" shafts, 12–84 tooth gears, high-strength sprockets (12–30T) and chain, rack gears, linear slide rails and trucks, bearings, omni, traction and flex wheels, V5 11W and 5.5W motors (100/200/600 rpm cartridges), Brain, battery, radio, pneumatic cylinders and tanks.
+- **Sized by holes**, as in VEX: a 5-long bar has 5 holes in each row. Names read like the real stock ("C-channel 1×2×1×25"). Select a bar, channel, angle, shaft or rail and drag the blue cone at its end to make it longer or shorter, one hole at a time; a label shows the count.
+- **Colours**: motors, wheels and electronics show their real colours, and Properties has paint swatches for any part (red, blue, gold and more).
 - Every part is parametric: change a channel's length in holes, profile or material, a wheel's size, or a motor's cartridge in Properties.
 - Move and rotate gizmos that snap to the 0.5" hole grid and to 15°/45°/90°, in world or local space.
 - **Joint tool**: click a face on one part and then a face on another. The first part flips flush onto the second and its holes line up with the hole grid.
@@ -15,9 +23,13 @@ A 3D workspace in the browser for designing VEX robots, checking them with engin
 - Designs autosave in the browser, and can be saved to or opened from `.json` files, or copied and pasted as text.
 
 **Motion** (Motion tab or the Motion button)
-- Pick a motor and the app finds what moves with it: it groups bolted parts into rigid bodies, joins them with pivots (shafts and shoulder screws) and gear meshes, and turns the motor until something hits, a link locks, or a rope goes tight. Play animates it and draws the path of the tip.
+- **Parts that turn**: a part on a shaft spins on it by default, unless it is a gear, sprocket or wheel or sits on a motor shaft. Properties → *On a shaft* overrides that (spins freely / turns with the shaft). The **Pivot** tool (V) bolts one hole with a shoulder screw so the parts hinge there.
+- **Parts that slide**: put a slide truck on a slide rail and it slides along it, stopping at the ends. A gear meshed with a rack gear drives it (rack and pinion).
+- **Pneumatics**: a cylinder pushes between the part at its barrel end and the part at its rod end. Pick it as the drive to stroke it in and out (about 50 N at 100 psi).
+- **Chain**: run the String tool round two or more sprockets and it becomes a chain that turns them the same way, in tooth ratio.
+- Pick a motor and the app finds what moves with it: it groups bolted parts into rigid bodies, joins them with pivots (shafts and shoulder screws), gear meshes, chains, slides, racks and cylinders, and turns the motor until something hits, a link locks, or a rope goes tight. Play animates it and draws the path of the tip.
 - It names the mechanism (single-pivot arm, four-bar, parallel four-bar, DR4B, six-bar), and gives the lift height, motor turns end to end, time at the motor's speed, what stops it each way, and holding torque over the travel, with and without rubber bands.
-- File → Open a four-bar lift example shows a ready-made lift.
+- Examples on the home screen: starter robot, four-bar lift, slide lift (rack and pinion) and pneumatic claw.
 
 **Analyze**
 - **Balance**: total mass, centre of gravity (yellow ball), tip-over angle in each direction, 18" size box, and motor wattage against the 88 W limit.
@@ -60,12 +72,15 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 | Orbit / pan / zoom | Left-drag / right- or middle-drag / scroll |
 | Add a part | Click it in the library (or Space and type), then click where it goes |
 | While placing | R turn, T stand up, [ ] shorter/longer (Shift: 5 holes), Shift-click keep placing, Esc stop |
-| Quick C-channel | C |
-| Bolt one hole | B, then click a hole (screw length picked from the stack) |
+| Quick parts | C channel, A angle, D standoff, N spacer, K collar, T shaft, O omni wheel, Y gear, U motor |
+| Quick parts (Shift) | Shift+S slide rail, Shift+T slide truck, Shift+G rack, Shift+P cylinder, Shift+F flat bar, Shift+C 5-wide channel |
+| Bolt one hole / pivot bolt | B / V, then click a hole (screw length picked from the stack) |
+| Insert a part design | I |
+| All shortcuts | ? |
 | Auto-bolt | Shift+B: bolts every pair of touching parts whose holes line up (selection only, if any) |
 | String or rubber band | S, click points, Enter to finish, Backspace undoes a point |
 | Sketch polycarbonate | P, click a face or the floor, click corners, Enter to finish |
-| Change length of selection | [ / ] |
+| Change length of selection | [ / ], or drag the end cone |
 | Select, move, rotate | Q, W (or G), E (or R) |
 | Joint, measure, force | J, M, L |
 | Duplicate, mirror, delete | Ctrl+D, Shift+M, Delete or X |
@@ -83,16 +98,17 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 - The motor model uses the published V5 stall torque (2.1 N·m on the 100 rpm cartridge) with a straight-line torque curve.
 - Size and motor limits change each season: check the game manual.
 - Game rules, field layout and scoring come from the Override Game Manual v0.1 (April 27, 2026). Newer manual versions may change rules. Field object positions are read from the manual's drawings and are approximate. The manual gives no game object weights: the robot check assumes 45 g per Pin and 70 g per Cup until you change it.
-- Motion uses rigid parts and ideal pivots. A part on a shaft is assumed to spin on it unless it is a gear or wheel, or the shaft is a motor's output. Rubber band pull is an estimate (a straight spring); weigh your own bands for exact numbers.
+- Motion uses rigid parts and ideal pivots, slides and chains. A part on a shaft is assumed to spin on it unless it is a gear, sprocket or wheel, or the shaft is a motor's output (change it in Properties). Strings are not driven, so a cascade lift strung with rope is not animated; use a rack or chain to drive slides. Rubber band pull is an estimate (a straight spring); weigh your own bands for exact numbers.
 - The auton simulator drives along straight lines and turns on the spot with trapezoid speed profiles. Real robots drift, so tune the exported code on a field.
 
 ## Files
 
 - `index.html`, `css/app.css`: layout and styling
-- `js/app.js`: viewport, tools, panels
+- `js/app.js`: viewport, tools, panels, home screen
+- `js/projects.js`: projects and designs in browser storage
 - `js/parts.js`: part library, geometry, section properties, masses
 - `js/analysis.js`: balance, frame solver, drive/arm friction, parts list and cut list
-- `js/templates.js`: the starter robot and the four-bar example
+- `js/templates.js`: the starter robot, four-bar lift, slide lift and pneumatic claw examples
 - `js/motion.js`: rigid bodies, pivots, gears, motion sweep, collisions and mechanism type
 - `js/game.js`: Override field, game objects, start positions and scoring
 - `js/robotcheck.js`: guesses, assumption cards, rule checks, driving numbers and stress load cases
