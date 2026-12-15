@@ -17,6 +17,9 @@ A 3D workspace in the browser for designing VEX robots, checking them with engin
 - Every part is parametric: change a channel's length in holes, profile or material, a wheel's size, or a motor's cartridge in Properties.
 - Move and rotate gizmos that snap to the 0.5" hole grid and to 15°/45°/90°, in world or local space.
 - **Joint tool**: click a face on one part and then a face on another. The first part flips flush onto the second and its holes line up with the hole grid.
+- **Drag to attach**: drag a selected part onto another part and it lands flush on that face, on the nearest holes, then bolts.
+- **Mounts in holes**: motors, gears, sprockets, wheels, pulleys, shafts, standoffs, spacers and collars dropped on a face stand on it with their axis through the nearest hole (a motor's face sits on the plate, a shaft passes through it). Dropped on a shaft or gear, they go onto its axis. T while placing lays them down instead.
+- **Panels**: hide the library or properties panel with the arrow buttons at the viewport edges, or both with \\. Drag a panel's edge to resize it (double-click resets). Section headings in the right panel fold away, and stay folded.
 - **Snap to fit**: drop or move a part into another and it moves out the shortest way to sit flush on it, holes lined up, turning it over if that is the only way the two can bolt. Then Auto-bolt screws the overlap. Shift+B on a selection snaps it and bolts it. Turn it off with the Snap to fit box under the viewport.
 - **Auto-bolt on drop**: lay one part over another and the screws go in by themselves. Two or more shared holes lock the parts together; a single shared hole becomes a pivot (shoulder screw) they turn on. Drag a part away and its screws come out. Turn it off with the Auto-bolt box under the viewport.
 - **String tool** (S): click holes or faces to run rope or rubber bands (#32, #64, #117B) between points. Properties shows the length, and for bands the stretch and pull.
@@ -73,6 +76,8 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 | --- | --- |
 | Orbit / pan / zoom | Left-drag / right- or middle-drag / scroll |
 | Add a part | Click it in the library (or Space and type), then click where it goes |
+| Move a part onto another | Select it, then drag it onto the other part |
+| Hide side panels | \\ (both), or the arrow buttons at the viewport edges |
 | While placing | R turn, T stand up, [ ] shorter/longer (Shift: 5 holes), Shift-click keep placing, Esc stop |
 | Quick parts | C channel, A angle, D standoff, N spacer, K collar, T shaft, O omni wheel, Y gear, U motor |
 | Quick parts (Shift) | Shift+S slide rail, Shift+T slide truck, Shift+G rack, Shift+P cylinder, Shift+F flat bar, Shift+C 5-wide channel, Shift+W pulley |

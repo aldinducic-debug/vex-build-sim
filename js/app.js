@@ -299,13 +299,75 @@ tc.addEventListener('objectChange', () => {
   for (const p of parts) if (p.kind === 'string') stringMesh(p);
   drawOverlays(); renderXform();
 });
+/* ---------- grab: drag a selected part onto another part and it lands on the nearest holes ---------- */
+let grab = null;
+function pickEx(e, ex) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, cam);
+  const h = ray.intersectObjects([...meshes.values()].filter(m => m.visible && !ex.has(m.userData.id) && partById(m.userData.id)?.kind !== 'string'), false)[0];
+  return h ? { id: h.object.userData.id, point: h.point.clone(), n: h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize(), mesh: h.object } : null;
+}
+canvas.addEventListener('pointerdown', e => {
+  grab = null;
+  if (e.button !== 0 || place || buildStep >= 0 || mode !== 'build' || !['select', 'move', 'rotate'].includes(tool) || tc.axis) return;
+  const h = pick(e); if (!h || !sel.includes(h.id) || partById(h.id)?.kind === 'string') return;
+  orbit.enabled = false; grab = { pend: true, x: e.clientX, y: e.clientY, h, pid: e.pointerId };
+}, { capture: true });
+canvas.addEventListener('pointermove', e => {
+  if (!grab) return;
+  if (grab.pend) {
+    if (Math.hypot(e.clientX - grab.x, e.clientY - grab.y) < 5) return;
+    pushUndo(); canvas.setPointerCapture(grab.pid); tc.detach();
+    const solidSel = sel.filter(id => partById(id)?.kind !== 'string'), hw = hardwareOf(solidSel), ids = [...new Set([...solidSel, ...hw.carry])];
+    const pm = meshes.get(grab.h.id); pm.updateMatrixWorld();
+    grab = { ids, ex: new Set(ids), touched: hw.touched, prim: grab.h.id, M0: pm.matrixWorld.clone(), off: pm.position.clone().sub(grab.h.point),
+      start: ids.map(id => { const m = meshes.get(id); m.updateMatrix(); return [id, m.matrix.clone()]; }) };
+    hint('Drop it on a face: it lands on the nearest holes, flush. Auto-bolt screws it on.');
+  }
+  const p = partById(grab.prim), pm = meshes.get(grab.prim), h = pickEx(e, grab.ex);
+  const q0 = new THREE.Quaternion().setFromRotationMatrix(grab.M0);
+  let Q = q0.clone(), pos, n;
+  if (h) {
+    n = h.n;
+    if (AXIAL.has(p.kind)) {
+      Q = new THREE.Quaternion().setFromUnitVectors(new V(1, 0, 0).applyQuaternion(q0).normalize(), n).multiply(q0);
+      const wa = inPlaneAxis(Q, n), wb = inPlaneAxis(meshes.get(h.id).quaternion, n), ang = Math.atan2(new V().crossVectors(wa, wb).dot(n), wa.dot(wb));
+      Q = new THREE.Quaternion().setFromAxisAngle(n, ang - Math.round(ang / (Math.PI / 2)) * (Math.PI / 2)).multiply(Q);
+    }
+    const off = AXIAL.has(p.kind) ? new V() : grab.off.clone().addScaledVector(n, -grab.off.dot(n));
+    const sp = latticeSnap(h, h.point.clone().add(off)); pos = sp.addScaledVector(n, -sp.clone().sub(h.point).dot(n));
+  } else {
+    const g = groundPoint(e); if (!g) return;
+    n = new V(0, 1, 0); const t = g.add(grab.off.clone().setY(0)); pos = new V(Math.round(t.x * 2) / 2, 0, Math.round(t.z * 2) / 2);
+  }
+  pm.geometry.computeBoundingBox(); const bb = pm.geometry.boundingBox; let lift = Infinity;
+  for (let c = 0; c < 8; c++) lift = Math.min(lift, new V(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z).applyQuaternion(Q).dot(n));
+  lift = -lift; if (h && AXIAL.has(p.kind)) lift = axialLift(p.kind, lift, n);
+  pos.addScaledVector(n, lift);
+  const D = new THREE.Matrix4().compose(pos, Q, new V(1, 1, 1)).multiply(grab.M0.clone().invert()), tp = new V(), tq = new THREE.Quaternion(), ts = new V();
+  for (const [id, M0] of grab.start) {
+    D.clone().multiply(M0).decompose(tp, tq, ts);
+    const m = meshes.get(id), q = partById(id); m.position.copy(tp); m.quaternion.copy(tq); m.updateMatrixWorld(); q.pos = tp.toArray(); q.quat = tq.toArray();
+  }
+  for (const q of parts) if (q.kind === 'string') stringMesh(q);
+  drawOverlays();
+}, { capture: true });
+const endGrab = () => {
+  if (!grab) return; orbit.enabled = true;
+  if (grab.pend) { grab = null; return; }
+  const g = grab; grab = null; justDragged = true;
+  for (const id of g.ids) { const q = partById(id); q.pos = q.pos.map(r4); q.quat = q.quat.map(v => Math.round(v * 1e6) / 1e6); }
+  const loose = unbolted(g.touched); if (loose.size) parts = parts.filter(q => !loose.has(q.id) && !loose.has(q.link));
+  changed(); afterDrop(g.ids, loose.size ? `Unbolted ${loose.size} screw${loose.size > 1 ? 's' : ''}. ` : ''); hint();
+};
+canvas.addEventListener('pointerup', endGrab, { capture: true }); canvas.addEventListener('pointercancel', endGrab);
 function setTool(t) {
   cancelModes(); tool = t; if (t === 'sketch' || t === 'string') $('#empty').hidden = true; mate = null; if (t !== 'measure') clearMeasure();
   $$('#tools button[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t));
   gizmo(); hint();
 }
 const HINTS = {
-  select: 'Click a part to select it, Shift-click to add more. Left-drag orbits, right-drag pans, scroll zooms.',
+  select: 'Click a part to select it, Shift-click to add more. Drag a selected part onto another part to attach it. Left-drag orbits, right-drag pans, scroll zooms. \\ hides the side panels.',
   move: 'Drag the arrows to move along an axis, or the squares to move in a plane. Snaps to the 0.5" hole grid.',
   rotate: 'Drag a ring to rotate. Snaps to the angle set at bottom right.',
   mate: 'Joint: click a face on the part to move, then the face it should sit against. Holes line up automatically.',
@@ -324,7 +386,7 @@ const keyOf = name => { const k = Object.keys(QUICK).find(x => QUICK[x] === name
 const KEYS = [['Build', [['Space', 'Find any part by name'], ['B / V', 'Bolt / pivot bolt (a hinge)'], ['Shift+B', 'Auto-bolt every overlap'], ['S', 'String or rubber band'], ['P', 'Sketch polycarbonate'], ['I', 'Insert a part design from this project'], ['[ / ]', 'Shorter / longer by a hole (Shift: 5)'], ['R / T', 'While placing: turn / stand up']]],
   ['Parts', Object.entries(QUICK).map(([k, n]) => [keyOf(n), n])],
   ['Edit', [['Q / W / E', 'Select, move, rotate'], ['J', 'Joint: face onto face'], ['M', 'Measure'], ['L', 'Add a force'], ['Ctrl+D', 'Duplicate'], ['Shift+M', 'Mirror across centre'], ['Delete / X', 'Delete'], ['H / Alt+H', 'Hide / show all'], ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'], ['Ctrl+S', 'Save to a file']]],
-  ['View', [['F', 'Fit'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Z', 'Wireframe'], ['Alt+1 / 2 / 3', 'Build, Check, Auton'], ['?', 'This list']]]];
+  ['View', [['F', 'Fit'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Z', 'Wireframe'], ['\\', 'Hide or show both side panels'], ['Alt+1 / 2 / 3', 'Build, Check, Auton'], ['?', 'This list']]]];
 function openKeys() {
   $('#keys .kgrid').innerHTML = KEYS.map(([h, rows]) => `<section><h3>${h}</h3>${rows.map(([k, d]) => `<div class="rowi"><span>${esc(d)}</span><kbd>${esc(k)}</kbd></div>`).join('')}</section>`).join('');
   $('#keys').hidden = false;
@@ -444,11 +506,22 @@ function inPlaneAxis(q, n) {
   return new V(1, 0, 0);
 }
 // Snap a world point on a part's face to that part's hole lattice (or the world grid on the floor).
+// Parts that mount through a hole: their local x axis is the shaft line. Dropped on a face they stand on it,
+// centred on the nearest hole, axis through the hole. T lays them down the old way.
+const AXIAL = new Set(['gear', 'sprocket', 'wheel', 'pulley', 'motor', 'shaft', 'standoff', 'spacer', 'collar']);
+const ROUND = new Set(['gear', 'sprocket', 'wheel', 'pulley', 'spacer', 'collar', 'standoff', 'shaft', 'motor']);
+const X2Y = new THREE.Quaternion().setFromAxisAngle(new V(0, 0, 1), Math.PI / 2);
+function axialLift(kind, bbQ, n) {
+  if (kind === 'motor') return 0;          // output face on the plate, shaft socket in the hole
+  if (kind === 'shaft') return -0.5;       // passes through the plate
+  return bbQ;
+}
 function latticeSnap(h, point) {
   const st = +$('#snapT').value;
   if (!h) { const s = st || 0.5; return new V(Math.round(point.x / s) * s, 0, Math.round(point.z / s) * s); }
   const p = partById(h.id), m = meshes.get(h.id), inv = m.matrixWorld.clone().invert();
   const lp = point.clone().applyMatrix4(inv), ln = h.n.clone().transformDirection(inv);
+  if (ROUND.has(p.kind)) { lp.y = 0; lp.z = 0; return lp.applyMatrix4(m.matrixWorld); }   // onto the shaft line
   const k = [0, 1, 2].reduce((a, i) => Math.abs(ln.getComponent(i)) > Math.abs(ln.getComponent(a)) ? i : a, 0);
   if (!st) return point.clone();
   const o = P.latticeOffset(p.kind), offs = [o.x, o.y, o.z];
@@ -471,7 +544,9 @@ function rebuildGhost() { if (!place) return; scene.remove(place.ghost); place.g
 function placePose(h, e) {
   const n = h ? h.n.clone() : new V(0, 1, 0), point = h ? h.point.clone() : groundPoint(e);
   if (!point) return null;
-  const base = new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), place.yaw * Math.PI / 2)
+  const axial = h && !place.comp && AXIAL.has(place.p.kind) && place.tilt % 2 === 0;
+  const base = axial ? X2Y.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), place.yaw * Math.PI / 2))
+    : new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), place.yaw * Math.PI / 2)
     .multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), place.tilt * Math.PI / 2))
     .multiply(place.comp ? new THREE.Quaternion() : new THREE.Quaternion(...P.defaultQuat(place.p.kind)));
   let Q = new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), n).multiply(base);
@@ -484,6 +559,7 @@ function placePose(h, e) {
   if (place.comp) bb = place.bb; else { place.ghost.geometry.computeBoundingBox(); bb = place.ghost.geometry.boundingBox; }
   for (let c = 0; c < 8; c++) lift = Math.min(lift, new V(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z).applyQuaternion(Q).dot(n));
   lift = -lift;
+  if (axial) lift = axialLift(place.p.kind, lift, n);
   return { pos: latticeSnap(h, point).add(n.multiplyScalar(lift)), quat: Q };
 }
 function placeMove(e) {
@@ -1697,11 +1773,55 @@ $$('#views button').forEach(b => b.onclick = () => {
 $('#tgl-left').onclick = () => { $('#left').classList.toggle('open'); $('#right').classList.remove('open'); };
 $('#tgl-right').onclick = () => { $('#right').classList.toggle('open'); $('#left').classList.remove('open'); };
 
+/* ---------- side panels: hide, resize, fold sections ---------- */
+const UI = (() => { try { return JSON.parse(localStorage.getItem('vexsim:ui') || '{}'); } catch { return {}; } })();
+const saveUI = () => { try { localStorage.setItem('vexsim:ui', JSON.stringify(UI)); } catch { } };
+function panels() {
+  document.body.classList.toggle('hide-left', !!UI.hideL); document.body.classList.toggle('hide-right', !!UI.hideR);
+  if (UI.lw) $('#app').style.setProperty('--lw', UI.lw + 'px'); if (UI.rw) $('#app').style.setProperty('--rw', UI.rw + 'px');
+  if (UI.hideL) $('#app').style.removeProperty('--lw'); if (UI.hideR) $('#app').style.removeProperty('--rw');
+}
+function togglePanel(side) {
+  if (side === 'both') { const any = !UI.hideL || !UI.hideR; UI.hideL = UI.hideR = any; } else UI[side] = !UI[side];
+  saveUI(); panels();
+}
+$('#pt-left').onclick = () => togglePanel('hideL');
+$('#pt-right').onclick = () => togglePanel('hideR');
+for (const [id, key, sign] of [['#split-l', 'lw', 1], ['#split-r', 'rw', -1]]) {
+  const el = $(id);
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('on');
+    const x0 = e.clientX, w0 = (key === 'lw' ? $('#left') : $('#right')).getBoundingClientRect().width;
+    const mv = ev => { UI[key] = Math.round(Math.max(200, Math.min(620, w0 + sign * (ev.clientX - x0)))); panels(); };
+    const up = () => { el.classList.remove('on'); el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); saveUI(); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+  });
+  el.addEventListener('dblclick', () => { delete UI[key]; $('#app').style.removeProperty('--' + key); saveUI(); });
+}
+// Section headings in the right panel fold away; what's folded is remembered.
+UI.folded = UI.folded || ['Mass', 'Array', 'Shortcuts', 'How the app reads your mechanism'];
+const foldKey = h => h.textContent.replace(/\(.*?\)|\d+/g, '').trim();
+function foldify() {
+  for (const h of $('#right').querySelectorAll('h3')) {
+    if (!h.classList.contains('fold')) { h.classList.add('fold'); h.tabIndex = 0; h.setAttribute('role', 'button'); }
+    const shut = UI.folded.includes(foldKey(h));
+    h.setAttribute('aria-expanded', !shut);
+    for (let n = h.nextElementSibling; n && n.tagName !== 'H3'; n = n.nextElementSibling) n.classList.toggle('folded', shut);
+  }
+}
+const foldClick = h => { const k = foldKey(h), i = UI.folded.indexOf(k); if (i >= 0) UI.folded.splice(i, 1); else UI.folded.push(k); saveUI(); foldify(); };
+$('#right').addEventListener('click', e => { const h = e.target.closest('h3.fold'); if (h) foldClick(h); });
+$('#right').addEventListener('keydown', e => { const h = e.target.closest?.('h3.fold'); if (h && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); foldClick(h); } });
+let foldQ = false;
+new MutationObserver(() => { if (foldQ) return; foldQ = true; queueMicrotask(() => { foldQ = false; foldify(); }); }).observe($('#right'), { childList: true, subtree: true });
+panels(); foldify();
+
 addEventListener('keydown', e => {
   if (!$('#home').hidden) { if (e.key === 'Escape' && curD) hideHome(); return; }
   if (e.target.matches('input,textarea,select') || !$('#modal').hidden) { if (e.key === 'Escape') $('#modal').hidden = true; return; }
   if (mode === 'auton') return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (k === '\\' && !mod) { togglePanel('both'); return; }
   if (place && !mod) {
     if (k === 'r') { place.yaw = (place.yaw + (e.shiftKey ? 3 : 1)) % 4; return; }
     if (k === 't') { place.tilt = (place.tilt + 1) % 4; return; }

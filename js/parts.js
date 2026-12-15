@@ -427,7 +427,7 @@ export const sizeText = p => KINDS[p.kind].size(p.params);
 
 // Beams lie flat (flanges up) when added; everything else keeps its own frame.
 export function defaultQuat(kind) {
-  return ['channel', 'angle', 'bar', 'rail', 'truck', 'rack'].includes(kind)
+  return ['channel', 'angle', 'bar', 'rail', 'truck', 'rack', 'bearing'].includes(kind)
     ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2).toArray()
     : [0, 0, 0, 1];
 }
