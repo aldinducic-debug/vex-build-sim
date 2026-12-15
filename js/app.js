@@ -5,6 +5,8 @@ import * as P from './parts.js';
 import * as A from './analysis.js';
 import { starter } from './templates.js';
 import * as M from './models.js';
+import * as RC from './robotcheck.js';
+import { initAuton } from './autonui.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,13 +18,14 @@ const f1 = v => (Math.round(v * 10) / 10).toFixed(1);
 const lb = kg => kg * 2.20462;
 
 /* ---------- state ---------- */
-let parts = [], loads = [], settings = defaults();
+let parts = [], loads = [], settings = defaults(), deformOn = true, checkSel = null, ver = 0;
 let sel = [], hover = null, tool = 'select';
 let undoS = [], redoS = [];
 let fea = null, buildStep = -1, wire = false;
 function defaults() {
   return { g: 1, drive: { n: '', cart: '', watt: 11, d: '', gA: 1, gB: 1, mass: '', mu: '', crr: 0.03, frac: 100, eta: 0.9 },
-    arm: { L: 12, payload: 300, armMass: 150, n: '', cart: '', watt: 11, gA: '', gB: '', mub: 0.25, shaft: 0.25, eta: 0.9 } };
+    arm: { L: 12, payload: 300, armMass: 150, n: '', cart: '', watt: 11, gA: '', gB: '', mub: 0.25, shaft: 0.25, eta: 0.9 },
+    check: { v: {}, ok: {} }, auton: { code: null, start: 'red-left' } };
 }
 
 /* ---------- renderer & scene ---------- */
@@ -109,8 +112,10 @@ function undo() { if (!undoS.length) return toast('Nothing to undo'); redoS.push
 function redo() { if (!redoS.length) return toast('Nothing to redo'); undoS.push(snapshot()); restore(redoS.pop()); }
 let saveT;
 function changed() {
+  ver++; checkSel = null;
   clearFea(); sync(); gizmo(); renderOutliner(); renderProps(); renderMass(); renderStressPanel(); renderDrive(); renderArm();
   if (!$('#pane-build').hidden) renderBuild();
+  if (!$('#pane-check').hidden) renderCheck();
   drawOverlays(); status();
   clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(project())); } catch { } }, 300);
 }
@@ -122,6 +127,7 @@ function loadProject(o, push = true) {
   parts = o.parts.map(p => ({ id: String(p.id || uid()), name: String(p.name || P.label(p)), kind: p.kind, params: { ...P.LIB.find(l => l.kind === p.kind)?.params, ...p.params }, pos: p.pos.map(Number), quat: p.quat.map(Number), mass: p.mass ?? null, hidden: !!p.hidden, ...(p.link ? { link: String(p.link) } : {}) }));
   settings = { ...defaults(), ...(o.settings || {}) };
   settings.drive = { ...defaults().drive, ...(o.settings?.drive || {}) }; settings.arm = { ...defaults().arm, ...(o.settings?.arm || {}) };
+  settings.check = { v: {}, ok: {}, ...(o.settings?.check || {}) }; settings.auton = { ...defaults().auton, ...(o.settings?.auton || {}) };
   sync();
   loads = (o.loads || []).map(L => {
     const m = meshes.get(L.partId); if (!m) return null;
@@ -628,35 +634,187 @@ function clearFea() {
 }
 const heat = u => new THREE.Color().setHSL(0.62 * (1 - Math.min(1, u)), 0.85, u > 1 ? 0.45 : 0.52);
 function runStress() {
-  clearFea();
   const t = $('#stressRun'); if (t) { t.disabled = true; t.textContent = 'Solving…'; }
+  checkSel = null;
   setTimeout(() => {
     let r; try { r = A.solveFrame(items(), loads, +settings.g || 1); } catch (err) { r = { ok: false, msg: 'Analysis failed: ' + err.message }; }
-    fea = r;
-    if (r.ok) {
-      for (const p of parts) {
-        const m = meshes.get(p.id), res = r.members.get(p.id); if (!m) continue;
-        m.material.emissive.setHex(0);
-        if (res) { m.material.vertexColors = false; m.material.color.copy(heat(res.util)); }
-        else { m.material.vertexColors = !r.floating.has(p.id); m.material.color.setHex(r.floating.has(p.id) ? 0x777777 : 0xffffff); m.material.transparent = true; m.material.opacity = 0.18; m.material.depthWrite = false; }
-        m.material.needsUpdate = true;
-      }
-      const sc = r.maxD > 1e-9 ? 1 / (r.maxD / P.IN) : 0;
-      if ($('#deform')?.checked !== false && sc) {
-        const pos = []; for (const [a, b] of r.lines) for (const n of [a, b]) { const d = r.disp[n]; pos.push(r.nodes[n].x + d.x / P.IN * sc, r.nodes[n].y + d.y / P.IN * sc, r.nodes[n].z + d.z / P.IN * sc); }
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        const ls = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.85 })); ls.renderOrder = 8; feaG.add(ls);
-      }
-      const jg = new THREE.SphereGeometry(0.16, 12, 8);
-      for (const j of r.joints) { const s = new THREE.Mesh(jg, new THREE.MeshBasicMaterial({ color: heat(j.util), depthTest: false })); s.position.copy(j.p); s.renderOrder = 9; feaG.add(s); }
-      const cg = new THREE.ConeGeometry(0.4, 0.8, 16);
-      for (const s of r.sup) { const c = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: 0x3fb86b })); c.position.copy(s).add(new V(0, -0.5, 0)); feaG.add(c); }
-      $('#legend').hidden = false;
-      $('#lg-note').textContent = sc ? `White lines: bent shape, exaggerated ×${Math.round(sc * P.IN / P.IN)}` : '';
-    }
-    renderStressPanel(); drawOverlays();
+    showFea(r); renderStressPanel();
   }, 30);
 }
+// paint a solved frame onto the model: heat colours, bent shape, joints, wheel supports
+function showFea(r, extra = []) {
+  clearFea();
+  fea = r;
+  if (r.ok) {
+    for (const p of parts) {
+      const m = meshes.get(p.id), res = r.members.get(p.id); if (!m) continue;
+      m.material.emissive.setHex(0);
+      if (res) { m.material.vertexColors = false; m.material.color.copy(heat(res.util)); }
+      else { m.material.vertexColors = !r.floating.has(p.id); m.material.color.setHex(r.floating.has(p.id) ? 0x777777 : 0xffffff); m.material.transparent = true; m.material.opacity = 0.18; m.material.depthWrite = false; }
+      m.material.needsUpdate = true;
+    }
+    const sc = r.maxD > 1e-9 ? 1 / (r.maxD / P.IN) : 0;
+    if (deformOn && sc) {
+      const pos = []; for (const [a, b] of r.lines) for (const n of [a, b]) { const d = r.disp[n]; pos.push(r.nodes[n].x + d.x / P.IN * sc, r.nodes[n].y + d.y / P.IN * sc, r.nodes[n].z + d.z / P.IN * sc); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      const ls = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.85 })); ls.renderOrder = 8; feaG.add(ls);
+    }
+    const jg = new THREE.SphereGeometry(0.16, 12, 8);
+    for (const j of r.joints) { const s = new THREE.Mesh(jg, new THREE.MeshBasicMaterial({ color: heat(j.util), depthTest: false })); s.position.copy(j.p); s.renderOrder = 9; feaG.add(s); }
+    const cg = new THREE.ConeGeometry(0.4, 0.8, 16);
+    for (const s of r.sup) { const c = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: 0x3fb86b })); c.position.copy(s).add(new V(0, -0.5, 0)); feaG.add(c); }
+    const wg = new THREE.BoxGeometry(0.5, 0.5, 0.5);
+    for (const w of r.wallPts || []) { const c = new THREE.Mesh(wg, new THREE.MeshBasicMaterial({ color: 0xf0b429, depthTest: false })); c.position.copy(w); c.renderOrder = 9; feaG.add(c); }
+    for (const L of extra) {
+      const m = meshes.get(L.partId); if (!m) continue;
+      const P0 = new V(...L.local).applyMatrix4(m.matrixWorld), dir = new V(...L.dir).normalize(), len = Math.min(9, 2 + Math.sqrt(Math.abs(L.N)) * 0.7);
+      const a = new THREE.ArrowHelper(dir, P0.clone().sub(dir.clone().multiplyScalar(len)), len, 0xf0b429, 1, 0.6);
+      a.traverse(o => { if (o.material) { o.material.depthTest = false; o.renderOrder = 11; } }); feaG.add(a);
+    }
+    $('#legend').hidden = false;
+    $('#lg-note').textContent = (sc ? `White lines: bent shape, exaggerated ×${Math.round(sc)}. ` : '') + (r.wallPts?.length ? 'Yellow cubes: where the wall pushes back.' : '');
+  }
+  drawOverlays(); paint();
+}
+
+/* ---------- modes: build, check, auton ---------- */
+let mode = 'build';
+function setMode(m) {
+  if (m === mode) return;
+  mode = m;
+  document.body.classList.remove('mode-build', 'mode-check', 'mode-auton'); document.body.classList.add('mode-' + m);
+  $$('.modes button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === m));
+  $$('#right .tabs button').forEach(b => b.hidden = !b.dataset.modes.split(' ').includes(m));
+  $('#auton').hidden = m !== 'auton';
+  cancelModes(); setTool('select');
+  if (m === 'check') openTab('right', 'check');
+  if (m === 'build') { const cur = $('#right .tabs button[aria-selected=true]'); if (!cur || cur.hidden) openTab('right', 'props'); if (checkSel) { checkSel = null; clearFea(); } }
+  frontArrow.visible = m === 'check' && !!rcCache && !rcCache.empty;
+  if (m === 'auton') auton.show(); else auton.hide();
+  if (innerWidth <= 1000 && m !== 'check') $$('.panel').forEach(p => p.classList.remove('open'));
+  requestAnimationFrame(resize);
+}
+$$('.modes button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+addEventListener('keydown', e => { if (e.altKey && !e.ctrlKey && !e.metaKey && ['1', '2', '3'].includes(e.key)) { e.preventDefault(); setMode(['build', 'check', 'auton'][+e.key - 1]); } }, true);
+
+/* ---------- robot check ---------- */
+const frontArrow = new THREE.ArrowHelper(new V(0, 0, 1), new V(), 7, 0x3fb86b, 2.6, 1.8);
+frontArrow.traverse(o => { if (o.material) { o.material.depthTest = false; o.renderOrder = 12; } }); frontArrow.visible = false; overlay.add(frontArrow);
+let rcCache = null;
+function rcState() {
+  if (rcCache && rcCache.ver === ver && rcCache.cv === JSON.stringify(settings.check.v)) return rcCache;
+  const its = items();
+  if (!its.some(i => P.KINDS[i.p.kind].struct)) return rcCache = { ver, empty: true, cv: JSON.stringify(settings.check.v) };
+  const g = RC.guess(its, A), cards = RC.assumptions(g, settings.drive), cfg = RC.config(g, cards, settings.check.v);
+  const rules = RC.ruleChecks(its, g, cfg, A), perf = RC.performance(its, g, cfg, A), cases = RC.loadCases(its, g, cfg, perf);
+  return rcCache = { ver, cv: JSON.stringify(settings.check.v), its, g, cards, cfg, rules, perf, cases, res: null };
+}
+function cardParts(id, S) {
+  const its = S.its, role = r => its.filter(i => i.p.kind === 'motor' && i.p.params.role === r).map(i => i.p.id);
+  if (id === 'drive') return [...its.filter(i => i.p.kind === 'wheel').map(i => i.p.id), ...role('drive')];
+  if (id === 'intake') return role('intake');
+  if (id === 'lift') return [...role('lift'), ...(S.g.lift ? S.g.lift.tips.map(t => t.partId) : [])];
+  return [];
+}
+const sfOf = u => u > 0 ? 1 / u : Infinity, sfT = u => { const s = sfOf(u); return s > 99 ? '>99' : s.toFixed(1); };
+const sfC = u => u < 0.5 ? 'ok' : u < 1 ? 'warn' : 'bad';
+const icon = c => `<i class="${c}">${c === 'ok' ? '✓' : c === 'bad' ? '✕' : '!'}</i>`;
+function renderCheck() {
+  const S = rcState(), el = $('#check');
+  if (S.empty) { frontArrow.visible = false; el.innerHTML = `<h2>Robot check</h2><p class="sec">Build a robot first (or load one), then come back. The check guesses how it works, you confirm, and it runs the rules and stress cases.</p><div class="btns"><button class="btn pri" data-cmd="starter">Load the starter robot</button></div>`; return; }
+  const ok = settings.check.ok, n = S.cards.filter(c => ok[c.id]).length, all = n === S.cards.length, cv = settings.check.v;
+  // front arrow on the model
+  const mp = S.g.mp, c = mp.box.getCenter(new V()), F = S.cfg.F, half = Math.abs(new V().subVectors(mp.box.max, mp.box.min).dot(F)) / 2;
+  frontArrow.position.set(c.x, mp.box.min.y + 0.3, c.z).addScaledVector(F, half + 1); frontArrow.setDirection(F); frontArrow.visible = mode === 'check';
+  const field = (cid, f) => {
+    const v = cv[cid]?.[f.k] ?? f.value;
+    return `<label>${esc(f.label)}${f.type === 'sel' ? `<select data-cf="${cid}.${f.k}">${f.options.map(([o, t]) => `<option value="${o}"${String(o) === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>` : `<input type="number" step="${f.step || 1}" value="${v}" data-cf="${cid}.${f.k}">`}</label>`;
+  };
+  const p = S.perf, d = p.drive, cfg = S.cfg;
+  const perfRows = [];
+  perfRows.push(['Top speed', `${(d.vTop / 0.3048).toFixed(1)} ft/s`, 'ok']);
+  perfRows.push(['Across the field (12 ft)', d.marks[144] ? `${d.marks[144].toFixed(2)} s` : 'over 6 s', d.marks[144] && d.marks[144] < 4 ? 'ok' : 'warn']);
+  perfRows.push(['Pushing force', `${d.push.toFixed(0)} N (${d.limit === 'traction' ? 'wheels slip first' : 'motors stall first'})`, 'ok']);
+  perfRows.push(['Full-power start', `${p.aLaunch.toFixed(2)} g`, 'ok']);
+  if (p.wheelie) perfRows.push(['Wheelie on a hard start', p.aLaunch > p.wheelie.margin ? `Tips back: needs ${p.wheelie.margin.toFixed(2)} g, gets ${p.aLaunch.toFixed(2)} g` : `Stays down (tips at ${p.wheelie.margin.toFixed(2)} g)`, p.aLaunch > p.wheelie.margin ? 'bad' : p.aLaunch > p.wheelie.margin * 0.8 ? 'warn' : 'ok']);
+  if (p.nose) perfRows.push(['Tipping forward when braking', p.aLaunch > p.nose.margin ? `Tips forward: needs ${p.nose.margin.toFixed(2)} g, brakes at ${p.aLaunch.toFixed(2)} g` : `Stays down (tips at ${p.nose.margin.toFixed(2)} g)`, p.aLaunch > p.nose.margin ? 'bad' : p.aLaunch > p.nose.margin * 0.8 ? 'warn' : 'ok']);
+  if (p.arm) perfRows.push(['Arm holding a Pin and a Cup', `${Math.round(p.arm.util * 100)}% of motor torque, 90° in ${isFinite(p.arm.t90) ? p.arm.t90.toFixed(2) + ' s' : '—'}`, p.arm.util < 0.5 ? 'ok' : p.arm.util < 0.85 ? 'warn' : 'bad']);
+  const res = S.res, done = res && Object.keys(res).length === S.cases.length;
+  let worst = null; if (done) for (const cs of S.cases) { const r = res[cs.id]; if (r?.ok && r.worst && (!worst || r.worst.util > worst.r.worst.util)) worst = { cs, r }; }
+  const selCase = checkSel && res?.[checkSel] ? S.cases.find(x => x.id === checkSel) : null, sr = selCase && res[checkSel];
+  const pn = id => esc(partById(id)?.name || 'part');
+  el.innerHTML = `<h2>Robot check</h2>
+    <p class="sec">Here is how the app thinks your robot works. Fix anything wrong and confirm each card. The rules, speed and stress cases below use what you confirm.</p>
+    <div class="prog"><i style="width:${n / S.cards.length * 100}%"></i></div>
+    <div class="rowi"><span>${n} of ${S.cards.length} confirmed</span><span>${all ? '<span class="ok">All confirmed</span>' : '<button class="link" id="rc-all">Confirm all</button>'}</span></div>
+    ${S.cards.map(cd => `<div class="card${ok[cd.id] ? ' ok' : ''}" data-card="${cd.id}">
+      <header title="Show these parts"><b>${esc(cd.title)}</b><small class="${ok[cd.id] ? 'ok' : 'warn'}">${ok[cd.id] ? '✓ Confirmed' : 'Check this'}</small></header>
+      <p>${esc(cd.guess)}</p>
+      <details${ok[cd.id] ? '' : ''}><summary>Change</summary><div class="fl">${cd.fields.map(f => field(cd.id, f)).join('')}</div></details>
+      ${ok[cd.id] ? '' : `<div class="btns"><button class="btn pri" data-ok="${cd.id}">Looks right</button></div>`}
+    </div>`).join('')}
+    <h3>Rules <span class="muted">(Override manual)</span></h3>
+    ${S.rules.map(r => `<div class="chk">${icon(r.status)}<div><b>${esc(r.rule)}</b> ${esc(r.text)}${r.detail ? `<br><span class="muted">${esc(r.detail)}</span>` : ''}</div></div>`).join('')}
+    <h3>Driving</h3>
+    ${perfRows.map(([a, b, cl]) => `<div class="rowi"><span>${a}</span><span class="${cl === 'ok' ? '' : cl}">${b}</span></div>`).join('')}
+    <p class="note">Uses ${cfg.mass} kg, ${cfg.drive.motors} × ${cfg.drive.cart} rpm motors on ${cfg.drive.d}" ${cfg.drive.type} wheels. Change these in the cards above.</p>
+    <h3>Stress cases</h3>
+    <p class="note">${all ? 'Each case loads the frame the way a match does and solves it.' : 'Confirm the cards first: the cases depend on the front, the drive and the arm. You can still run them now.'}</p>
+    <div class="btns"><button class="btn pri" id="rc-run">${done ? 'Run again' : `Run all ${S.cases.length} cases`}</button>${selCase ? '<button class="btn" id="rc-clear">Hide colours</button>' : ''}</div>
+    ${done ? `<table class="tbl cases"><tr><th>Case</th><th class="n">Frame SF</th><th class="n">Screws SF</th><th class="n">Bend</th></tr>
+      ${S.cases.map(cs => { const r = res[cs.id]; return r?.ok ? `<tr data-case="${cs.id}"${cs.id === checkSel ? ' class="on"' : ''}><td>${esc(cs.name)}</td><td class="n ${sfC(r.worst?.util || 0)}">${r.worst ? sfT(r.worst.util) : '—'}</td><td class="n ${sfC(r.worstJoint?.util || 0)}">${r.worstJoint ? sfT(r.worstJoint.util) : '—'}</td><td class="n">${(r.maxD * 1000).toFixed(1)} mm</td></tr>` : `<tr data-case="${cs.id}"><td>${esc(cs.name)}</td><td colspan="3" class="bad">${esc(r?.msg || 'failed')}</td></tr>`; }).join('')}</table>
+      ${worst ? `<p class="note">${sfOf(worst.r.worst.util) < 1 ? `<b class="bad">${pn(worst.r.worst.id)} bends for good when ${esc(worst.cs.name.toLowerCase())}.</b> Brace it, box it with a second channel, or switch to steel.` : sfOf(worst.r.worst.util) < 2 ? `<b class="warn">${pn(worst.r.worst.id)} is the weak spot (${esc(worst.cs.name.toLowerCase())}, SF ${sfT(worst.r.worst.util)}).</b> It should survive, with little margin.` : `<b class="ok">The frame holds every case with a safety factor of ${sfT(worst.r.worst.util)} or more.</b>`}</p>` : ''}
+      <p class="note">Click a case to colour the model. SF = yield strength ÷ stress; under 1 means a permanent bend.</p>` : ''}
+    ${sr && sr.ok ? `<div class="step"><b>${esc(selCase.name)}</b><p class="note" style="margin:4px 0">${esc(selCase.why)}</p>
+      ${sr.worst ? `<div class="rowi"><span>Weakest part</span><span><button class="link" data-sel="${esc(sr.worst.id)}">${pn(sr.worst.id)}</button> · ${(sr.worst.vm / 1e6).toFixed(0)} MPa</span></div>` : ''}
+      ${sr.worstJoint ? `<div class="rowi"><span>Hardest-working joint</span><span>${pn(sr.worstJoint.parts[0])} to ${pn(sr.worstJoint.parts[1])}, ${sr.worstJoint.force.toFixed(0)} N</span></div>` : ''}
+      ${sr.floating.size ? `<p class="note warn">${sr.floating.size} part${sr.floating.size > 1 ? 's' : ''} not connected to the wheels (grey) were left out.</p>` : ''}</div>` : ''}`;
+}
+function solveCases() {
+  const S = rcState(); if (S.empty) return;
+  const b = $('#rc-run'); if (b) { b.disabled = true; b.textContent = 'Solving…'; }
+  const res = {}; let i = 0;
+  const next = () => {
+    if (rcCache !== S) return;
+    if (i >= S.cases.length) { S.res = res; checkSel = Object.keys(res).reduce((a, k) => (res[k].ok && (!a || (res[k].worst?.util || 0) > (res[a].worst?.util || 0))) ? k : a, null); if (checkSel) showCase(checkSel); else renderCheck(); return; }
+    const cs = S.cases[i++];
+    try { res[cs.id] = A.solveFrame(S.its, cs.loads, cs.gf, { acc: cs.acc, wall: cs.wall }); } catch (err) { res[cs.id] = { ok: false, msg: err.message }; }
+    if (b) b.textContent = `Solving ${i} of ${S.cases.length}…`;
+    setTimeout(next, 0);
+  };
+  setTimeout(next, 20);
+}
+function showCase(id) {
+  const S = rcState(); if (!S.res?.[id]) return;
+  checkSel = id; const cs = S.cases.find(c => c.id === id);
+  showFea(S.res[id], cs.loads); renderCheck();
+}
+$('#check').addEventListener('click', e => {
+  const t = e.target;
+  if (t.dataset.cmd) { CMDS[t.dataset.cmd](); return; }
+  if (t.closest('[data-ok]')) { settings.check.ok[t.closest('[data-ok]').dataset.ok] = true; save(); renderCheck(); return; }
+  if (t.id === 'rc-all') { rcState().cards.forEach(c => settings.check.ok[c.id] = true); save(); renderCheck(); solveCases(); return; }
+  if (t.id === 'rc-run') { solveCases(); return; }
+  if (t.id === 'rc-clear') { checkSel = null; clearFea(); renderCheck(); return; }
+  const row = t.closest('tr[data-case]'); if (row) { showCase(row.dataset.case); return; }
+  const hd = t.closest('.card header'); if (hd) { const ids = cardParts(hd.parentElement.dataset.card, rcState()); if (ids.length) { select(ids); frame(); } return; }
+});
+$('#check').addEventListener('change', e => {
+  const k = e.target.dataset.cf; if (!k) return;
+  const [cid, f] = k.split('.'), v = e.target.value;
+  settings.check.v[cid] = { ...(settings.check.v[cid] || {}), [f]: v === '' ? '' : isNaN(+v) ? v : +v };
+  settings.check.ok[cid] = true; checkSel = null; clearFea(); save(); renderCheck();
+  const d = [...$$('#check details')].find(x => x.closest(`[data-card="${cid}"]`)); if (d) d.open = true;
+});
+function autonBot() {
+  const S = rcState();
+  if (S.empty) return { W: 15, L: 17, v: 55, a: 120, w: 300, al: 900, intake: true, intakeBack: false, armRate: 150, armRatio: 1, fromCheck: false };
+  const { g, cfg, perf } = S, v = Math.max(10, perf.vTop / 0.0254 * 0.85), a = Math.min(200, Math.max(40, 0.6 * perf.aLaunch * 9.81 / 0.0254));
+  const track = Math.max(6, cfg.drive.track || g.size.W * 0.8);
+  return { W: Math.max(6, g.size.W), L: Math.max(6, g.size.L), v, a, w: Math.min(720, 2 * v / track * 180 / Math.PI * 0.75), al: Math.min(2000, a / (track / 2) * 180 / Math.PI),
+    intake: cfg.intake.has, intakeBack: cfg.intake.side === 'back', armRate: cfg.lift ? Math.max(30, cfg.lift.cart / cfg.lift.ratio * 6 * 0.6) : 150, armRatio: cfg.lift ? cfg.lift.ratio : 1, fromCheck: true };
+}
+const auton = initAuton({ getBot: autonBot, store: () => settings.auton, save, copyText });
 
 /* ---------- panels ---------- */
 function openTab(side, name) {
@@ -666,6 +824,7 @@ function openTab(side, name) {
   if (side === 'right') {
     if (name !== 'build' && buildStep >= 0) { buildStep = -1; sync(); }
     if (name === 'build') renderBuild();
+    if (name === 'check') renderCheck();
     drawOverlays();
   }
   if (innerWidth <= 1000) $(root).classList.add('open');
@@ -850,9 +1009,8 @@ function renderStressPanel() {
   $('#st-g').onchange = e => { settings.g = +e.target.value; clearFea(); renderStressPanel(); save(); };
   $('#stressRun').onclick = runStress;
   $('#stressClear') && ($('#stressClear').onclick = () => { clearFea(); renderStressPanel(); });
-  $('#deform').checked = deformOn; $('#deform').onchange = e => { deformOn = e.target.checked; if (fea) runStress(); };
+  $('#deform').checked = deformOn; $('#deform').onchange = e => { deformOn = e.target.checked; if (fea) checkSel ? showCase(checkSel) : runStress(); };
 }
-let deformOn = true;
 $('#an-stress').addEventListener('change', e => {
   const row = e.target.closest('.load'); if (!row) return; const L = loads.find(l => l.id === row.dataset.id);
   if (e.target.dataset.lf === 'N') act(() => L.N = +e.target.value || 0);
@@ -1028,6 +1186,7 @@ $('#tgl-right').onclick = () => { $('#right').classList.toggle('open'); $('#left
 
 addEventListener('keydown', e => {
   if (e.target.matches('input,textarea,select') || !$('#modal').hidden) { if (e.key === 'Escape') $('#modal').hidden = true; return; }
+  if (mode === 'auton') return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (place && !mod) {
     if (k === 'r') { place.yaw = (place.yaw + (e.shiftKey ? 3 : 1)) % 4; return; }
@@ -1071,6 +1230,7 @@ addEventListener('keydown', e => {
 /* ---------- render loop ---------- */
 const mlab = $('#mlabel');
 renderer.setAnimationLoop(() => {
+  if (mode === 'auton') return;
   orbit.update();
   if (cam === ortho) fitOrtho();
   if (mPts.length === 2) {

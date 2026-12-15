@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VEX build sim</title>
-<meta name="claude:search" content="A browser-based 3D CAD workspace for designing VEX robots from a library of parts: C-channels, angles, plates, shafts, gears, wheels, motors, electronics and pneumatics. Builders place and snap parts on the half-inch hole grid with move, rotate and joint tools, then run frame stress analysis with a 3D beam solver, check drivetrain friction, traction and arm torque, and get a parts list, cut list and step-by-step build guide. Like Fusion 360 or Blender for robotics.">
+<meta name="claude:search" content="A browser-based 3D CAD workspace for designing VEX robots from a library of parts: C-channels, angles, plates, shafts, gears, wheels, motors, electronics and pneumatics. Builders place and snap parts on the half-inch hole grid, bolt them together and sketch polycarbonate. A robot check guesses the drivetrain, intake and arm for the builder to confirm, checks the Override game rules and runs match stress cases with a 3D beam solver. An autonomous planner runs code on a simulated Override field, scores it, flags rule violations and exports VEXcode V5 or PROS + LemLib. Like Fusion 360 or Blender for robotics.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="css/app.css">
@@ -29,6 +29,11 @@
       <span class="sep"></span>
       <button data-cmd="undo" title="Undo (Ctrl+Z)">Undo</button>
       <button data-cmd="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+    </nav>
+    <nav class="modes" role="tablist" aria-label="Workspace">
+      <button role="tab" data-mode="build" aria-selected="true" title="Build the robot (Alt+1)">Build</button>
+      <button role="tab" data-mode="check" aria-selected="false" title="Check the robot and run stress cases (Alt+2)">Check</button>
+      <button role="tab" data-mode="auton" aria-selected="false" title="Write and test an autonomous routine (Alt+3)">Auton</button>
     </nav>
     <div class="drawers"><button id="tgl-left">Parts</button><button id="tgl-right">Inspect</button></div>
   </header>
@@ -88,11 +93,13 @@
 
   <aside id="right" class="panel">
     <div class="tabs" role="tablist">
-      <button role="tab" data-tab="props" aria-selected="true">Properties</button>
-      <button role="tab" data-tab="anal" aria-selected="false">Analyze</button>
-      <button role="tab" data-tab="build" aria-selected="false">Build</button>
+      <button role="tab" data-tab="props" data-modes="build" aria-selected="true">Properties</button>
+      <button role="tab" data-tab="check" data-modes="check" aria-selected="false">Robot check</button>
+      <button role="tab" data-tab="anal" data-modes="build check" aria-selected="false">Analyze</button>
+      <button role="tab" data-tab="build" data-modes="build" aria-selected="false">Build guide</button>
     </div>
     <div class="pane" id="pane-props"><div id="props"></div></div>
+    <div class="pane" id="pane-check" hidden><div id="check"></div></div>
     <div class="pane" id="pane-anal" hidden>
       <div class="sub" role="tablist">
         <button data-sub="mass" aria-selected="true">Balance</button>
@@ -107,6 +114,35 @@
     </div>
     <div class="pane" id="pane-build" hidden><div id="build"></div></div>
   </aside>
+
+  <section id="auton" hidden aria-label="Autonomous planner">
+    <div class="afield">
+      <div class="abar">
+        <label>Start <select id="a-start"></select></label>
+        <span id="a-bot" class="muted"></span>
+      </div>
+      <div class="acanvas"><canvas id="a-c" aria-label="Field simulation"></canvas><div id="a-hud" class="hud"></div></div>
+      <div class="aplay">
+        <button id="a-play" class="btn pri" title="Play or pause (Space)">Play</button>
+        <input id="a-t" type="range" min="0" max="15" step="0.02" value="0" aria-label="Time">
+        <span id="a-time" class="mono">0.0 / 15 s</span>
+        <select id="a-rate" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+      </div>
+      <div id="a-tl" class="atl" aria-label="Timeline"></div>
+    </div>
+    <div class="acode">
+      <div class="abar">
+        <button id="a-run" class="btn pri" title="Run (Ctrl+Enter)">Run</button>
+        <button id="a-ex" class="btn" title="Load the example routine">Example</button>
+        <span class="grow"></span>
+        <button id="a-vex" class="btn" title="Copy as VEXcode V5 C++">Copy VEXcode</button>
+        <button id="a-pros" class="btn" title="Copy as PROS + LemLib C++">Copy PROS</button>
+      </div>
+      <div class="ed"><pre id="a-gut" aria-hidden="true"></pre><div id="a-hl" aria-hidden="true"></div><textarea id="a-code" spellcheck="false" autocomplete="off" aria-label="Autonomous code"></textarea></div>
+      <div class="tabs" role="tablist"><button role="tab" data-at="res" aria-selected="true">Results</button><button role="tab" data-at="api" aria-selected="false">Commands</button><button role="tab" data-at="rules" aria-selected="false">Auton rules</button></div>
+      <div id="a-res" class="apane"></div><div id="a-api" class="apane" hidden></div><div id="a-rules" class="apane" hidden></div>
+    </div>
+  </section>
 
   <footer id="status"></footer>
 </div>

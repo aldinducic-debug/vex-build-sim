@@ -120,8 +120,11 @@ function endStress(f, o, s) {
  * Structural parts become beam elements; touching parts are joined by #8-32 screw elements;
  * wheels touching the ground are supports; everything else is lumped mass.
  */
-export function solveFrame(items, loads, gf = 1) {
+// opts.acc: the robot's acceleration in g (world vector); every part then carries m·(g − a).
+// opts.wall: unit vector toward a wall the robot has hit; the frame's leading face is held by it.
+export function solveFrame(items, loads, gf = 1, opts = {}) {
   const t0 = performance.now(), g = G0 * gf;
+  const bf = new V(0, -g, 0).sub((opts.acc || new V()).clone().multiplyScalar(G0));
   const S = items.filter(i => KINDS[i.p.kind].struct), O = items.filter(i => !KINDS[i.p.kind].struct);
   if (!S.length) return { ok: false, msg: 'Add structural parts (channels, plates, shafts) to analyse the frame.' };
   const nodes = [];
@@ -181,12 +184,12 @@ export function solveFrame(items, loads, gf = 1) {
     for (let k = 0; k + 1 < m.pts.length; k++) {
       const a = m.pts[k], b = m.pts[k + 1]; if (a.n === b.n) continue;
       els.push({ n1: a.n, n2: b.n, sec: m.b.sec, E: m.b.mat.E, G: m.b.mat.G, fy: m.b.mat.yield, ey: m.ey, dir0: m.ex, part: m.it.p.id, type: 'beam' });
-      const w = mass * (b.s - a.s) * g / 2; nodes[a.n].f.y -= w; nodes[b.n].f.y -= w;
+      const w = mass * (b.s - a.s) / 2; nodes[a.n].f.addScaledVector(bf, w); nodes[b.n].f.addScaledVector(bf, w);
     }
   }
   const ssec = circSection(SCREW.d);
   for (const [n1, n2, a, b] of links) if (n1 !== n2) els.push({ n1, n2, sec: ssec, E: SCREW.E, G: SCREW.G, fy: SCREW.yield, ey: a.ex, dir0: a.ez, type: 'joint', t: Math.min(a.b.t, b.b.t), parts: [a.it.p.id, b.it.p.id] });
-  for (const [n, m] of lumps) nodes[n].f.y -= m * g;
+  for (const [n, m] of lumps) nodes[n].f.addScaledVector(bf, m);
   for (const [n, f] of F) nodes[n].f.add(f);
 
   // supports: wheels touching the ground, else the lowest nodes
@@ -237,6 +240,14 @@ export function solveFrame(items, loads, gf = 1) {
   }
   for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) { add(6 * i + c, 6 * i + c, 1e-2); add(6 * i + 3 + c, 6 * i + 3 + c, 1e-1); }
   for (const s of sup) { if (idx[s] < 0) continue; const i = 6 * idx[s]; add(i + 1, i + 1, 5e6); add(i, i, 5e4); add(i + 2, i + 2, 5e4); }
+  let wallPts = [];
+  if (opts.wall) {
+    const w = opts.wall, ax = Math.abs(w.x) > Math.abs(w.z) ? 0 : 2;
+    const pr = i => nodes[i].p.dot(w), live = nodes.map((_, i) => i).filter(i => idx[i] >= 0);
+    const top = Math.max(...live.map(pr));
+    wallPts = live.filter(i => pr(i) > top - 0.75);
+    for (const i of wallPts) add(6 * idx[i] + ax, 6 * idx[i] + ax, 5e6);
+  }
   const x = new Float64Array(n);
   for (let i = 0; i < nodes.length; i++) { if (idx[i] < 0) continue; const f = nodes[i].f, o = 6 * idx[i]; x[o] = f.x; x[o + 1] = f.y; x[o + 2] = f.z; }
 
@@ -287,7 +298,7 @@ export function solveFrame(items, loads, gf = 1) {
   joints.sort((a, b) => b.util - a.util);
   return {
     ok: true, members, joints, worst, worstJoint: joints[0] || null, maxD, floating, disp,
-    nodes: nodes.map(n => n.p), lines: ae.map(e => [e.n1, e.n2]), sup: sup.filter(s => idx[s] >= 0).map(s => nodes[s].p),
+    nodes: nodes.map(n => n.p), lines: ae.map(e => [e.n1, e.n2]), sup: sup.filter(s => idx[s] >= 0).map(s => nodes[s].p), wallPts: wallPts.map(i => nodes[i].p),
     loose: maxD > 0.05,
     stats: { nodes: N, elements: ae.length, joints: joints.length, dof: n, band: b, ms: Math.round(performance.now() - t0) },
   };

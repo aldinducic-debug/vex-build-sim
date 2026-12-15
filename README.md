@@ -18,6 +18,18 @@ A 3D workspace in the browser for designing VEX robots, checking them with engin
 - **Drive and friction**: top speed, time to cross the field, pushing force, and whether the wheels slip or the motors stall first. It uses wheel grip (μ), rolling drag and gear efficiency, plots force against speed, and explains how to measure μ on a field tile.
 - **Arm**: holding torque as a percentage of stall, pivot friction, and time to swing 90°. Meshing gears are detected from the model.
 
+**Check the robot** (Check mode, Alt+2)
+- The app guesses how the robot works from the model: which way is the front (where the arm reaches or the intake sits), the drivetrain layout, wheels, motors and track width, whether there is an intake, and the arm's pivot, length and gear ratio. Each guess is a card. Fix what's wrong and press **Looks right**.
+- It then checks the Override rules it can see in the model: 18" start size (<R3>, <SG1>), 88 W of motors (<R10>), 55 W on the drive base (<R11>), one Brain and one battery, air tanks (<R25>), polycarbonate size and thickness (<R24>), and the arm's reach against the 24" footprint (<SG2>), 50" height (<SG3>) and the 18" Endgame Midfield limit (<SG12>).
+- Driving numbers: top speed, time to cross the field, pushing force, wheelies on a hard start, nose-overs when braking, and arm holding torque with a Pin and a Cup.
+- **Stress cases**: six match situations built from the confirmed setup and solved with the frame solver: sitting still, a full-power start, hitting a wall at top speed, the arm stalled against a hard stop, an opponent shoving from the side, and 3 g bumps. A table shows the safety factor of the frame and the screws and the bend for each case. Click a case to colour the model.
+
+**Plan the autonomous period** (Auton mode, Alt+3)
+- Write the routine in a small JavaScript API: `drive`, `turn`, `turnTo`, `driveTo`, `intake`, `score`, `toggle`, `arm`, `wait`, `speed`, `log`. Loops and functions work. Click the field to add a `driveTo` at the cursor. Ctrl+Enter runs it.
+- The routine runs on a top-down Override field using the robot's real size, speed and acceleration from the robot check. Playback has a timeline coloured by command, and the current line is highlighted in the editor.
+- It scores Pins and Cups, Toggles and Owned yellow Pins, checks the Autonomous Win Point list (<SC8>), and flags crossing the Autonomous Line (<SG7>), touching the opponents' Goals (<SG9>), wall hits, Goal bumps and running out of time. Starts cover both match positions per alliance and the 60 s Skills run.
+- Export the routine as VEXcode V5 (Drivetrain) or PROS + LemLib code.
+
 **Build it for real**
 - Step-by-step build guide (frame first, then shafts, motors, gears, wheels and electronics), showing which earlier parts each new part attaches to.
 - Parts list with quantities and masses (copy as CSV), an estimate of screws, nuts and collars, and a cut list that packs pieces into 35-hole stock and 12" shafts.
@@ -53,6 +65,8 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 | Views | 1 front, 3 right, 7 top, 0 iso, 5 orthographic, F fit, Z wireframe |
 | Undo / redo | Ctrl+Z / Ctrl+Shift+Z |
 | Search parts | Shift+A |
+| Build / Check / Auton mode | Alt+1 / Alt+2 / Alt+3 |
+| Auton: run, play/pause, step | Ctrl+Enter, Space, ← → (Shift: 1 s) |
 
 ## Accuracy notes
 
@@ -60,6 +74,8 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 - The stress model treats parts as beams and joints as two-screw connections. It is good for comparing designs and finding weak spots, not for exact numbers. Confirm critical parts on the real robot.
 - The motor model uses the published V5 stall torque (2.1 N·m on the 100 rpm cartridge) with a straight-line torque curve.
 - Size and motor limits change each season: check the game manual.
+- Game rules, field layout and scoring come from the Override Game Manual v0.1 (April 27, 2026). Newer manual versions may change rules. Field object positions are read from the manual's drawings and are approximate. The manual gives no game object weights: the robot check assumes 45 g per Pin and 70 g per Cup until you change it.
+- The auton simulator drives along straight lines and turns on the spot with trapezoid speed profiles. Real robots drift, so tune the exported code on a field.
 
 ## Files
 
@@ -68,6 +84,9 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 - `js/parts.js`: part library, geometry, section properties, masses
 - `js/analysis.js`: balance, frame solver, drive/arm friction, parts list and cut list
 - `js/templates.js`: the starter robot
+- `js/game.js`: Override field, game objects, start positions and scoring
+- `js/robotcheck.js`: guesses, assumption cards, rule checks, driving numbers and stress load cases
+- `js/auton.js`, `js/autonui.js`: auton simulator, field drawing, code export, and the Auton mode screen
 
 ## Real part models
 

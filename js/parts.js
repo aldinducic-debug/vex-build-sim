@@ -197,7 +197,7 @@ export const KINDS = {
   collar:  { cat: 'Hardware', label: () => 'Shaft collar', size: () => '', fields: [],
     geo: () => merge([prep(cylX(0.3, 0.2, 0, 24), 0x8d949d), prep(box(0.05, 0.15, 0.25, 0.36, -0.05, 0.05), 0x2b2d31)]), sym: () => ({ axis: 1, c: 0 }), mass: () => 0.006 },
   plastic: { cat: 'Plastic', label: () => 'Polycarbonate sheet', size: p => `${fmtIn(p.t)} thick, ${polyArea(p.pts).toFixed(1)} sq in`,
-    fields: [sel('t', 'Thickness', [[0.03125, '1/32"'], [0.0625, '1/16"'], [0.125, '1/8"']]), sel('color', 'Colour', Object.keys(PLASTIC).map(k => [k, k[0].toUpperCase() + k.slice(1)]))],
+    fields: [sel('t', 'Thickness', [[0.03125, '1/32" (0.031")'], [0.0625, '1/16" (0.062")'], [0.07, '0.070" (rule max)']]), sel('color', 'Colour', Object.keys(PLASTIC).map(k => [k, k[0].toUpperCase() + k.slice(1)]))],
     geo: p => { const g = new THREE.ExtrudeGeometry(new THREE.Shape(p.pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth: p.t, bevelEnabled: false }); return merge([prep(g, PLASTIC[p.color] || PLASTIC.clear)]); },
     sym: () => ({ axis: 0, c: 0 }), mass: p => polyArea(p.pts) * p.t * IN ** 3 * 1200 },
 };
