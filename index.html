@@ -92,7 +92,8 @@
     <nav class="modes" role="tablist" aria-label="Workspace">
       <button role="tab" data-mode="build" aria-selected="true" title="Build the robot (Alt+1)">Build</button>
       <button role="tab" data-mode="check" aria-selected="false" title="Check the robot and run stress cases (Alt+2)">Check</button>
-      <button role="tab" data-mode="auton" aria-selected="false" title="Write and test an autonomous routine (Alt+3)">Auton</button>
+      <button role="tab" data-mode="drive" aria-selected="false" title="Drive the robot on a field with the keyboard or a gamepad (Alt+3)">Drive</button>
+      <button role="tab" data-mode="auton" aria-selected="false" title="Write and test an autonomous routine (Alt+4)">Auton</button>
     </nav>
     <div class="drawers"><button id="tgl-left">Parts</button><button id="tgl-right">Inspect</button></div>
   </header>
@@ -151,6 +152,7 @@
     </div>
     <div id="quick" hidden><input id="qk" placeholder="Add a part: type a name, Enter to place" autocomplete="off" spellcheck="false"><div id="qlist"></div></div>
     <div id="hint" class="hud"></div>
+    <div id="drivehud" hidden aria-live="polite"></div>
     <div id="legend" class="hud" hidden>
       <div class="lg-bar"></div>
       <div class="lg-l"><span>Safe</span><span>SF 2</span><span>Yield</span></div>
@@ -176,6 +178,7 @@
       <button role="tab" data-tab="motion" data-modes="build check" aria-selected="false">Motion</button>
       <button role="tab" data-tab="anal" data-modes="build check" aria-selected="false">Analyze</button>
       <button role="tab" data-tab="build" data-modes="build" aria-selected="false">Build guide</button>
+      <button role="tab" data-tab="drive" data-modes="drive" aria-selected="false">Test drive</button>
     </div>
     <div class="pane" id="pane-props"><div id="props"></div></div>
     <div class="pane" id="pane-check" hidden><div id="check"></div></div>
@@ -193,6 +196,7 @@
       <div id="an-arm" class="an" hidden></div>
     </div>
     <div class="pane" id="pane-build" hidden><div id="build"></div></div>
+    <div class="pane" id="pane-drive" hidden><div id="drive"></div></div>
   </aside>
 
   <section id="auton" hidden aria-label="Autonomous planner">

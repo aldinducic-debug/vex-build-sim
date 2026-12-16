@@ -343,3 +343,18 @@ body.hide-left #split-l,body.hide-right #split-r{display:none}
 .snapchip{position:absolute;z-index:8;pointer-events:none;background:rgba(20,22,26,.95);border:1px solid var(--acc);border-radius:8px;padding:6px 10px;font-size:13px;line-height:1.35;max-width:260px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 .snapchip small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
 .snapchip.bad{border-color:var(--red)}
+
+/* drive mode */
+body.mode-drive #left,body.mode-drive #tools,body.mode-drive #snapbox,body.mode-drive #hint,body.mode-drive #pt-left,body.mode-drive #views [data-view=frame],body.mode-drive #views [data-view=wire]{display:none}
+body.mode-drive #app{grid-template-columns:0 minmax(0,1fr) var(--rw)}
+#drivehud{position:absolute;left:12px;bottom:12px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;max-width:calc(100% - 24px);background:rgba(28,29,33,.9);border:1px solid var(--line);border-radius:10px;padding:8px 12px;pointer-events:none}
+#drivehud b{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+#drivehud span{color:var(--mute);font-size:13px}
+#drivehud em{font-style:normal;font-weight:600;color:var(--warn);margin-left:10px}
+#drivehud em.bad{color:var(--bad)}
+#drivehud small{color:var(--mute);margin-left:12px;font-size:12px}
+#drive .rowi small{color:var(--mute)}
+#drive .rowi kbd{margin-right:2px}
+.bar{display:inline-block;vertical-align:middle;width:54px;height:6px;border-radius:3px;background:var(--bg3);margin-left:6px;overflow:hidden}
+.bar i{display:block;height:100%}
+@media(max-width:1000px){body.mode-drive #app{grid-template-columns:minmax(0,1fr)}}

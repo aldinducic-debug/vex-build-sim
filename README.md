@@ -18,7 +18,7 @@ A 3D workspace in the browser for designing VEX robots, checking them with engin
 - Move and rotate gizmos that snap to the 0.5" hole grid and to 15°/45°/90°, in world or local space.
 - **Joint tool**: click a face on one part and then a face on another. The first part flips flush onto the second and its holes line up with the hole grid.
 - **Drag to attach**: drag a selected part onto another part and it lands flush on that face, on the nearest holes, then bolts.
-- **Mounts in holes**: motors, gears, sprockets, wheels, pulleys, shafts, standoffs, spacers and collars dropped on a face stand on it with their axis through the nearest hole (a motor's face sits on the plate, a shaft passes through it). Dropped on a shaft or gear, they go onto its axis. T while placing lays them down instead.
+- **Mounts in holes**: motors, gears, sprockets, wheels, pulleys, shafts, standoffs, spacers and collars dropped on a face stand on it with their axis through the nearest hole (a motor's face sits on the plate, a shaft passes through it). Dropped on a shaft, gear, wheel or motor, they go onto its axis, lined up with it, and slide along it to the nearest spot clear of the frame and other parts. T while placing lays them down instead.
 - **Panels**: hide the library or properties panel with the arrow buttons at the viewport edges, or both with \\. Drag a panel's edge to resize it (double-click resets). Section headings in the right panel fold away, and stay folded.
 - **See it before you drop it**: while you place or drag a part, a see-through copy shows exactly where it will land, green screws show what will bolt, and a label by the cursor says how it fits ("Nests inside Rail · 2 screws", "Flush on", "Turned over"). Tab shows the other ways it can fit, R turns it, and holding Alt drops it exactly where the cursor is, with no snap or screws.
 - **Snap to fit**: a part dropped into another moves out the shortest way to sit flush on it with the holes lined up. A channel dropped into a channel of the same size nests inside it, floor on floor. A post stands inside a channel's trough against its walls. Channels that cross turn over to stack when that is the only way they can bolt. Shift+B on a selection snaps it and bolts it. Turn it off with the Snap to fit box under the viewport.
@@ -33,6 +33,7 @@ A 3D workspace in the browser for designing VEX robots, checking them with engin
 - **Pneumatics**: a cylinder pushes between the part at its barrel end and the part at its rod end. Pick it as the drive to stroke it in and out (about 50 N at 100 psi).
 - **Cascade lifts**: put a pulley or winch drum (Shift+W) on a motor shaft and run a rope from it to a slide stage: winding the rope pulls the stage up. A rope from the frame, over the top of stage 1, to the bottom of stage 2 makes stage 2 rise twice as fast. Each stage stops at the end of its rail.
 - **Chain**: run the String tool round two or more sprockets and it becomes a chain that turns them the same way, in tooth ratio.
+- Pick a drive motor and it says so and offers a test drive, rather than spinning the wheel in the air.
 - Pick a motor and the app finds what moves with it: it groups bolted parts into rigid bodies, joins them with pivots (shafts and shoulder screws), gear meshes, chains, slides, racks and cylinders, and turns the motor until something hits, a link locks, or a rope goes tight. Play animates it and draws the path of the tip.
 - It names the mechanism (single-pivot arm, four-bar, parallel four-bar, DR4B, six-bar), and gives the lift height, motor turns end to end, time at the motor's speed, what stops it each way, and holding torque over the travel, with and without rubber bands.
 - Examples on the home screen: starter robot, four-bar lift, slide lift (rack and pinion), cascade lift (two stages, winch and rope) and pneumatic claw.
@@ -49,7 +50,14 @@ A 3D workspace in the browser for designing VEX robots, checking them with engin
 - Driving numbers: top speed, time to cross the field, pushing force, wheelies on a hard start, nose-overs when braking, and arm holding torque with a Pin and a Cup.
 - **Stress cases**: six match situations built from the confirmed setup and solved with the frame solver: sitting still, a full-power start, hitting a wall at top speed, the arm stalled against a hard stop, an opponent shoving from the side, and 3 g bumps. A table shows the safety factor of the frame and the screws and the bend for each case. Click a case to colour the model.
 
-**Plan the autonomous period** (Auton mode, Alt+3)
+**Drive the robot** (Drive mode, Alt+3)
+- The robot you built goes on a 12 ft field of foam tiles inside the perimeter, and you drive it: W/S forward and back, A/D turn (or the arrows), Q/E strafe on an H-drive or X-drive, Shift for slow. A gamepad works: left stick drives, right stick turns.
+- **The drivetrain comes from the model.** The app finds the wheels that touch the floor, then walks each motor's shaft, gears and chain to the wheels it turns, with the real ratio and direction. Motors that would spin the wrong way are reversed, as you would in code. It names the drive (tank, H-drive, holonomic) and says what is wrong: a wheel bolted solid to the frame, a wheel whose shaft the frame doesn't hold, a wheel that sits above the floor, a motor tagged Drive that turns no wheel, gears that lock, or the frame scraping the floor.
+- **Physics**: the robot is one rigid body with the mass and inertia of its parts. Each wheel is a springy contact with Coulomb grip: traction wheels grip both ways, omni wheels roll sideways on their rollers. V5 motors follow their torque–speed line (stall torque and free speed by cartridge) through the gear ratio, with gear losses and rolling drag. The walls push back, and a top-heavy robot tips or falls over on a hard stop.
+- **Mechanisms move too**: R/F, T/G, Y/H and U/J run the arms, lifts, claws, cylinders and intakes the Motion tab finds (R1/R2 and L1/L2 on a gamepad). A lift moves at the speed its motors manage under the load, stops at its ends, and its weight moves the centre of gravity as it rises, so a raised lift tips sooner. Lifts that are too heavy say so.
+- The panel shows speed, motor rpm and load, holding torque, slipping wheels, tipping and wall contact live, plus numbers measured with the same physics: top speed, time to reach it, push against a wall, and turn rate. C changes the camera (follow, chase, top), Backspace resets, and the start can be the field centre, a wall or a corner.
+
+**Plan the autonomous period** (Auton mode, Alt+4)
 - Write the routine in a small JavaScript API: `drive`, `turn`, `turnTo`, `driveTo`, `intake`, `score`, `toggle`, `arm`, `wait`, `speed`, `log`. Loops and functions work. Click the field to add a `driveTo` at the cursor. Ctrl+Enter runs it.
 - The routine runs on a top-down Override field using the robot's real size, speed and acceleration from the robot check. Playback has a timeline coloured by command, and the current line is highlighted in the editor.
 - It scores Pins and Cups, Toggles and Owned yellow Pins, checks the Autonomous Win Point list (<SC8>), and flags crossing the Autonomous Line (<SG7>), touching the opponents' Goals (<SG9>), wall hits, Goal bumps and running out of time. Starts cover both match positions per alliance and the 60 s Skills run.
@@ -97,7 +105,8 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 | Views | 1 front, 3 right, 7 top, 0 iso, 5 orthographic, F fit, Z wireframe |
 | Undo / redo | Ctrl+Z / Ctrl+Shift+Z |
 | Search parts | Shift+A |
-| Build / Check / Auton mode | Alt+1 / Alt+2 / Alt+3 |
+| Build / Check / Drive / Auton mode | Alt+1 / Alt+2 / Alt+3 / Alt+4 |
+| Drive mode | W/S drive, A/D turn, Q/E strafe, Shift slow, R/F T/G Y/H U/J mechanisms, C camera, Backspace reset |
 | Auton: run, play/pause, step | Ctrl+Enter, Space, ← → (Shift: 1 s) |
 
 ## Accuracy notes
@@ -119,6 +128,7 @@ three.js 0.160.0 loads from the jsDelivr CDN.
 - `js/analysis.js`: balance, frame solver, drive/arm friction, parts list and cut list
 - `js/templates.js`: the starter robot, four-bar lift, slide lift, cascade lift and pneumatic claw examples
 - `js/motion.js`: rigid bodies, pivots, gears, motion sweep, collisions and mechanism type
+- `js/drivesim.js`, `js/driveui.js`: drivetrain read from the model (motor-to-wheel ratios), drive physics, and the Drive mode screen
 - `js/game.js`: Override field, game objects, start positions and scoring
 - `js/robotcheck.js`: guesses, assumption cards, rule checks, driving numbers and stress load cases
 - `js/auton.js`, `js/autonui.js`: auton simulator, field drawing, code export, and the Auton mode screen

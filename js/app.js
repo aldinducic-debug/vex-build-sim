@@ -10,6 +10,7 @@ import * as M from './models.js';
 import * as RC from './robotcheck.js';
 import * as MO from './motion.js';
 import { initAuton } from './autonui.js';
+import { initDrive } from './driveui.js';
 import * as PR from './projects.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -24,7 +25,7 @@ const lb = kg => kg * 2.20462;
 let parts = [], loads = [], groups = [], curD = null, opening = false, returnTo = null, settings = defaults(), deformOn = true, checkSel = null, ver = 0;
 let sel = [], hover = null, tool = 'select';
 let undoS = [], redoS = [];
-let fea = null, buildStep = -1, wire = false;
+let fea = null, buildStep = -1, wire = false, driveUI = null;
 function defaults() {
   return { g: 1, drive: { n: '', cart: '', watt: 11, d: '', gA: 1, gB: 1, mass: '', mu: '', crr: 0.03, frac: 100, eta: 0.9 },
     arm: { L: 12, payload: 300, armMass: 150, n: '', cart: '', watt: 11, gA: '', gB: '', mub: 0.25, shaft: 0.25, eta: 0.9 },
@@ -176,7 +177,7 @@ function redo() { if (!redoS.length) return toast('Nothing to redo'); undoS.push
 let saveT;
 function changed() {
   ver++; checkSel = null; groups = groups.filter(G => parts.some(p => p.g === G.id)); if (mo?.posed || moPlay) { if (moPlay) { cancelAnimationFrame(moPlay.raf); moPlay = null; } mo.posed = false; } moTrace.clear();
-  clearFea(); sync(); gizmo(); renderOutliner(); renderProps(); renderMass(); renderStressPanel(); renderDrive(); renderArm();
+  clearFea(); sync(); gizmo(); renderOutliner(); if (driveUI?.on) queueMicrotask(() => driveUI.refresh()); renderProps(); renderMass(); renderStressPanel(); renderDrive(); renderArm();
   if (!$('#pane-build').hidden) renderBuild();
   if (!$('#pane-check').hidden) renderCheck();
   if (!$('#pane-motion').hidden) renderMotion();
@@ -233,7 +234,7 @@ function rayToAxis(e, O, D) {   // where the mouse ray passes closest to the lin
   return Math.abs(den) < 1e-6 ? null : (b * ee - d) / den;
 }
 canvas.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || !hdlG.children.length) return;
+  if (e.button !== 0 || !hdlG.children.length || mode === 'drive') return;
   const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, cam);
   const h = ray.intersectObjects(hdlG.children, false)[0]; if (!h) return;
   e.stopImmediatePropagation(); e.preventDefault();
@@ -310,7 +311,7 @@ function pickEx(e, ex) {
   return h ? { id: h.object.userData.id, point: h.point.clone(), n: h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize(), mesh: h.object } : null;
 }
 canvas.addEventListener('pointerdown', e => {
-  grab = null;
+  grab = null; if (mode === 'drive') return;
   if (e.button !== 0 || place || buildStep >= 0 || mode !== 'build' || !['select', 'move', 'rotate'].includes(tool) || tc.axis) return;
   const h = pick(e); if (!h || !sel.includes(h.id) || partById(h.id)?.kind === 'string') return;
   orbit.enabled = false; grab = { pend: true, x: e.clientX, y: e.clientY, h, pid: e.pointerId };
@@ -335,7 +336,10 @@ function grabMove(e) {
   const p = partById(grab.prim), pm = meshes.get(grab.prim), h = pickEx(e, grab.ex); grab.hitPt = h?.point || null;
   const q0 = new THREE.Quaternion().setFromRotationMatrix(grab.M0);
   let Q = q0.clone(), pos, n;
-  if (h) {
+  grab.axis = null;
+  if (h && AXIAL.has(p.kind)) { pm.geometry.computeBoundingBox(); grab.axis = axisPose(p.kind, pm.geometry.boundingBox, h, h.point, grab.yaw, grab.ex); }
+  if (grab.axis) { pos = grab.axis.pos; Q = grab.axis.quat; n = null; }
+  else if (h) {
     n = h.n;
     if (AXIAL.has(p.kind)) {
       Q = new THREE.Quaternion().setFromUnitVectors(new V(1, 0, 0).applyQuaternion(q0).normalize(), n).multiply(q0);
@@ -350,10 +354,12 @@ function grabMove(e) {
     n = new V(0, 1, 0); const t = g.add(grab.off.clone().setY(0)); pos = new V(Math.round(t.x * 2) / 2, 0, Math.round(t.z * 2) / 2);
     if (grab.yaw) Q = new THREE.Quaternion().setFromAxisAngle(n, grab.yaw * Math.PI / 2).multiply(Q);
   }
-  pm.geometry.computeBoundingBox(); const bb = pm.geometry.boundingBox; let lift = Infinity;
-  for (let c = 0; c < 8; c++) lift = Math.min(lift, new V(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z).applyQuaternion(Q).dot(n));
-  lift = -lift; if (h && AXIAL.has(p.kind)) lift = axialLift(p.kind, lift, n);
-  pos.addScaledVector(n, lift);
+  if (n) {
+    pm.geometry.computeBoundingBox(); const bb = pm.geometry.boundingBox; let lift = Infinity;
+    for (let c = 0; c < 8; c++) lift = Math.min(lift, new V(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z).applyQuaternion(Q).dot(n));
+    lift = -lift; if (h && AXIAL.has(p.kind)) lift = axialLift(p.kind, lift, n);
+    pos.addScaledVector(n, lift);
+  }
   const D = new THREE.Matrix4().compose(pos, Q, new V(1, 1, 1)).multiply(grab.M0.clone().invert()), tp = new V(), tq = new THREE.Quaternion(), ts = new V();
   for (const [id, M0] of grab.start) {
     D.clone().multiply(M0).decompose(tp, tq, ts);
@@ -402,7 +408,7 @@ const keyOf = name => { const k = Object.keys(QUICK).find(x => QUICK[x] === name
 const KEYS = [['Build', [['Space', 'Find any part by name'], ['B / V', 'Bolt / pivot bolt (a hinge)'], ['Shift+B', 'Snap the selection flush and bolt it'], ['Drag', 'Drag a selected part onto another to attach it'], ['Alt + drop', 'Place exactly, no snap or bolt'], ['S', 'String or rubber band'], ['P', 'Sketch polycarbonate'], ['I', 'Insert a part design from this project'], ['[ / ]', 'Shorter / longer by a hole (Shift: 5)'], ['R / T', 'While placing: turn / stand up']]],
   ['Parts', Object.entries(QUICK).map(([k, n]) => [keyOf(n), n])],
   ['Edit', [['Q / W / E', 'Select, move, rotate'], ['J', 'Joint: face onto face'], ['M', 'Measure'], ['L', 'Add a force'], ['Ctrl+D', 'Duplicate'], ['Shift+M', 'Mirror across centre'], ['Delete / X', 'Delete'], ['H / Alt+H', 'Hide / show all'], ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'], ['Ctrl+S', 'Save to a file']]],
-  ['View', [['F', 'Fit'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Z', 'Wireframe'], ['\\', 'Hide or show both side panels'], ['Alt+1 / 2 / 3', 'Build, Check, Auton'], ['?', 'This list']]]];
+  ['View', [['F', 'Fit'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Z', 'Wireframe'], ['\\', 'Hide or show both side panels'], ['Alt+1 / 2 / 3 / 4', 'Build, Check, Drive, Auton'], ['?', 'This list']]]];
 function openKeys() {
   $('#keys .kgrid').innerHTML = KEYS.map(([h, rows]) => `<section><h3>${h}</h3>${rows.map(([k, d]) => `<div class="rowi"><span>${esc(d)}</span><kbd>${esc(k)}</kbd></div>`).join('')}</section>`).join('');
   $('#keys').hidden = false;
@@ -430,7 +436,7 @@ function groundPoint(e) {
 let down = null, justDragged = false;
 canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, b: e.button, axis: tc.axis }; justDragged = false; });
 canvas.addEventListener('pointerup', e => {
-  if (!down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+  if (!down || mode === 'drive') return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
   const ok = moved < 5 && down.b === 0 && !down.axis && !justDragged; down = null;
   if (ok) click(e, pick(e));
 });
@@ -532,6 +538,34 @@ function axialLift(kind, bbQ, n) {
   if (kind === 'shaft') return -0.5;       // passes through the plate
   return bbQ;
 }
+// Dropped onto something round (a shaft, gear, wheel, motor...), an axial part goes onto the same axis: lined up with it,
+// slid along it to the cursor, then on to the nearest spot where it runs into nothing. yaw turns it about the axis.
+function axisPose(kind, bb, h, point, yaw, skip) {
+  const hp = h && partById(h.id); if (!hp || !ROUND.has(hp.kind) || !AXIAL.has(kind) || hp.id === TMP) return null;
+  const m = meshes.get(h.id); m.updateMatrixWorld();
+  const A = new V(1, 0, 0).transformDirection(m.matrixWorld), O = new V().setFromMatrixPosition(m.matrixWorld);
+  const t0 = Math.round(point.clone().sub(O).dot(A) * 8) / 8;
+  const onLine = q => { if (q.kind !== 'shaft') return false; const qm = meshes.get(q.id); qm.updateMatrixWorld(); const a = new V(1, 0, 0).transformDirection(qm.matrixWorld), o = new V().setFromMatrixPosition(qm.matrixWorld).sub(O); return Math.abs(a.dot(A)) > 0.999 && o.clone().addScaledVector(A, -o.dot(A)).length() < 0.05; };
+  const obs = [];
+  for (const q of parts) {
+    if (skip.has(q.id) || q.id === TMP || q.kind === 'string' || P.isHardware(q.kind) || q.hidden) continue;
+    if (onLine(q) || ((hp.kind === 'shaft' || kind === 'shaft') && q.id === hp.id)) continue;
+    const qm = meshes.get(q.id); if (!qm) continue; if (!qm.geometry.boundingBox) qm.geometry.computeBoundingBox(); qm.updateMatrixWorld();
+    obs.push(obbFrom(qm.geometry.boundingBox, qm.matrixWorld, 0.02));
+  }
+  const quat = sg => { const a = A.clone().multiplyScalar(sg); return new THREE.Quaternion().setFromAxisAngle(a, (yaw || 0) * Math.PI / 2).multiply(new THREE.Quaternion().setFromUnitVectors(new V(1, 0, 0), a)); };
+  for (let i = 0; i <= 48; i++) {
+    const k = i % 2 ? (i + 1) / 2 : -i / 2;
+    for (const sg of [1, -1]) {
+      const pos = O.clone().addScaledVector(A, t0 + k / 8), Q = quat(sg), M = new THREE.Matrix4().compose(pos, Q, new V(1, 1, 1));
+      const ob = obbFrom(bb, M, 0.02);
+      if (!obs.some(o => o.intersectsOBB(ob))) return { pos, quat: Q, on: hp, slid: k !== 0 };
+      if (kind === 'wheel' || kind === 'gear' || kind === 'sprocket' || kind === 'pulley' || kind === 'spacer' || kind === 'collar') break;   // symmetric: flipping changes nothing
+    }
+  }
+  return { pos: O.clone().addScaledVector(A, t0), quat: quat(1), on: hp, blocked: true };
+}
+const obbFrom = (bb, M, shrink = 0) => new OBB(bb.getCenter(new V()), bb.getSize(new V()).multiplyScalar(0.5).subScalar(shrink).max(new V(0.005, 0.005, 0.005))).applyMatrix4(M);
 function latticeSnap(h, point) {
   const st = +$('#snapT').value;
   if (!h) { const s = st || 0.5; return new V(Math.round(point.x / s) * s, 0, Math.round(point.z / s) * s); }
@@ -560,6 +594,12 @@ function rebuildGhost() { if (!place) return; scene.remove(place.ghost); place.g
 function placePose(h, e) {
   const n = h ? h.n.clone() : new V(0, 1, 0), point = h ? h.point.clone() : groundPoint(e);
   if (!point) return null;
+  place.axis = null;
+  if (h && !place.comp) {
+    place.ghost.geometry.computeBoundingBox();
+    const ap = axisPose(place.p.kind, place.ghost.geometry.boundingBox, h, point, place.yaw, new Set([TMP]));
+    if (ap) { place.axis = ap; return { pos: ap.pos, quat: ap.quat }; }
+  }
   const axial = h && !place.comp && AXIAL.has(place.p.kind) && place.tilt % 2 === 0;
   const base = axial ? X2Y.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), place.yaw * Math.PI / 2))
     : new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), place.yaw * Math.PI / 2)
@@ -804,7 +844,7 @@ function clearPreview() { for (const c of [...prevG.children]) { prevG.remove(c)
 function dropPreview(st, ids, e) {
   const set = new Set(ids), group = parts.filter(p => set.has(p.id));
   const base = group.map(p => [p, [...p.pos], [...p.quat]]);
-  const free = altHeld || !$('#autoS').checked;
+  const free = altHeld || !$('#autoS').checked || !!st.axis;
   const key = free + '|' + base.map(([, a, b]) => a.map(v => (+v).toFixed(3)) + b.map(v => (+v).toFixed(3))).join(';');
   if (key !== st.key) {
     st.key = key; st.opt = 0; st.bkey = null;
@@ -834,11 +874,13 @@ function dropPreview(st, ids, e) {
   const b = st.bolts, n = st.opts.length, on = o.on?.name || '';
   const bolt = b.screws ? `${b.screws} screw${b.screws > 1 ? 's' : ''}` : b.pivots ? '1 pivot (one hole lines up)' : '';
   let txt, cls = '';
-  if (free) txt = 'Exact placement (Alt): no snap, no bolts';
+  if (st.axis) { txt = st.axis.blocked ? `On ${esc(st.axis.on.name)}, but it runs into something here` : `On ${esc(st.axis.on.name)}${st.axis.slid ? ', slid clear of what’s in the way' : ''}`; cls = st.axis.blocked ? 'bad' : ''; }
+  else if (free) txt = 'Exact placement (Alt): no snap, no bolts';
   else if (o.bad) { txt = 'Passes through another part. R turns it, Alt drops it anyway'; cls = 'bad'; }
   else if (o.asis) txt = bolt ? `Touching · ${bolt}` : n > 1 ? 'Placed as it is' : '';
   else txt = `${o.nest ? 'Nests inside' : o.flip ? 'Turned over, flush on' : 'Flush on'} ${on}${bolt ? ' · ' + bolt : ' · no holes line up'}`;
-  if (n > 1 && !free) txt += `<small>Tab: other fits (${st.opt % n + 1} of ${n})</small>`;
+  if (st.axis) txt += '<small>R turns it on the axis</small>';
+  else if (n > 1 && !free) txt += `<small>Tab: other fits (${st.opt % n + 1} of ${n})</small>`;
   const chip = $('#snapchip');
   if (!txt || !e) { chip.hidden = true; return; }
   const r = vp.getBoundingClientRect();
@@ -1169,7 +1211,7 @@ let mode = 'build';
 function setMode(m) {
   if (m === mode) return;
   mode = m;
-  document.body.classList.remove('mode-build', 'mode-check', 'mode-auton'); document.body.classList.add('mode-' + m);
+  document.body.classList.remove('mode-build', 'mode-check', 'mode-drive', 'mode-auton'); document.body.classList.add('mode-' + m);
   queueMicrotask(drawOverlays);
   $$('.modes button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === m));
   $$('#right .tabs button').forEach(b => b.hidden = !b.dataset.modes.split(' ').includes(m));
@@ -1178,12 +1220,14 @@ function setMode(m) {
   if (m === 'check') openTab('right', 'check');
   if (m === 'build') { const cur = $('#right .tabs button[aria-selected=true]'); if (!cur || cur.hidden) openTab('right', 'props'); if (checkSel) { checkSel = null; clearFea(); } }
   frontArrow.visible = m === 'check' && !!rcCache && !rcCache.empty;
+  if (m !== 'drive') driveUI?.hide();
   if (m === 'auton') auton.show(); else auton.hide();
+  if (m === 'drive') { openTab('right', 'drive'); driveUI.show(); }
   if (innerWidth <= 1000 && m !== 'check') $$('.panel').forEach(p => p.classList.remove('open'));
   requestAnimationFrame(resize);
 }
 $$('.modes button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
-addEventListener('keydown', e => { if (e.altKey && !e.ctrlKey && !e.metaKey && ['1', '2', '3'].includes(e.key)) { e.preventDefault(); setMode(['build', 'check', 'auton'][+e.key - 1]); } }, true);
+addEventListener('keydown', e => { if (e.altKey && !e.ctrlKey && !e.metaKey && ['1', '2', '3', '4'].includes(e.key)) { e.preventDefault(); setMode(['build', 'check', 'drive', 'auton'][+e.key - 1]); } }, true);
 
 /* ---------- robot check ---------- */
 const frontArrow = new THREE.ArrowHelper(new V(0, 0, 1), new V(), 7, 0x3fb86b, 2.6, 1.8);
@@ -1303,6 +1347,11 @@ function autonBot() {
     intake: cfg.intake.has, intakeBack: cfg.intake.side === 'back', armRate: cfg.lift ? Math.max(30, cfg.lift.cart / cfg.lift.ratio * 6 * 0.6) : 150, armRatio: cfg.lift ? cfg.lift.ratio : 1, fromCheck: true };
 }
 const auton = initAuton({ getBot: autonBot, store: () => settings.auton, save, copyText });
+driveUI = initDrive({ scene, orbit, meshes, sun, getCam: () => cam, motionState: () => { motionRest(); return motionState(); }, moStrings: () => moStrings(),
+  front: () => { const S = rcState(); return S.empty ? new V(0, 0, 1) : (S.cfg?.F || S.g.F || new V(0, 0, 1)); },
+  restrings: matOf => { for (const p of parts) if (p.kind === 'string' && !p.hidden) stringMesh(p, matOf); },
+  setBuildScenery: v => { grid1.visible = grid2.visible = v; overlay.visible = v; if (!v) { tc.detach(); clearPreview?.(); } },
+  settings: () => settings.drive2 || (settings.drive2 = {}), save, sync: () => { sync(); gizmo(); } });
 
 /* ---------- motion: turn a motor, see everything that follows ---------- */
 let mo = null, moPlay = null;
@@ -1430,7 +1479,10 @@ function renderMotion() {
   } else {
     const a = S.an, n = S.res.frames.length, turns = a.span / (2 * Math.PI), pk = a.peakG / a.cap, pkb = a.peakB / a.cap;
     const cls = x => x < 0.5 ? 'ok' : x < 0.85 ? 'warn' : 'bad';
-    body = `<div class="mcard"><b>${esc(a.kind.name)}</b><p>${esc(a.kind.text)}</p></div>
+    const floorY = Math.min(...S.its.map(i => i.box.min.y)), wheels = pist ? [] : S.its.filter(i => i.p.kind === 'wheel' && S.res.moving?.has(S.mech.partBody.get(i.p.id)) && i.box.min.y - floorY < 0.15);
+    const card = wheels.length ? `<div class="mcard"><b>Drive wheel</b><p>${esc(d.motor.p.name)} turns ${esc(wheels.map(w => w.p.name).join(', '))}, on the floor: it drives the robot. Here the wheel just spins in the air. Drive the robot on a field to test it.</p><button class="btn pri" id="mo-drive">Test drive</button></div>`
+      : `<div class="mcard"><b>${esc(a.kind.name)}</b><p>${esc(a.kind.text)}</p></div>`;
+    body = `${card}
       <div class="mplay"><button class="btn pri" id="mo-play">Play</button><input type="range" id="mo-t" min="0" max="${n - 1}" step="1" value="${S.idx}" aria-label="${pist ? 'Piston' : 'Motor'} position"><button class="btn" id="mo-home" title="Back to the built position">Reset</button></div>
       <div class="rowi"><span>${pist ? 'Piston' : 'Motor angle'}</span><span id="mo-ang">0°</span></div>
       <div class="rowi"><span>${pist ? 'Force to hold here' : 'Holding torque here'}</span><span id="mo-tq">—</span></div>
@@ -1952,6 +2004,7 @@ function foldify() {
 }
 const foldClick = h => { const k = foldKey(h), i = UI.folded.indexOf(k); if (i >= 0) UI.folded.splice(i, 1); else UI.folded.push(k); saveUI(); foldify(); };
 $('#right').addEventListener('click', e => { const h = e.target.closest('h3.fold'); if (h) foldClick(h); });
+$('#right').addEventListener('click', e => { if (e.target.id === 'mo-drive') setMode('drive'); });
 $('#right').addEventListener('keydown', e => { const h = e.target.closest?.('h3.fold'); if (h && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); foldClick(h); } });
 let foldQ = false;
 new MutationObserver(() => { if (foldQ) return; foldQ = true; queueMicrotask(() => { foldQ = false; foldify(); }); }).observe($('#right'), { childList: true, subtree: true });
@@ -2271,4 +2324,4 @@ setTimeout(makeThumbs, 50);
   for (let i = 0; i < rest.length; i += 8) { const b = rest.slice(i, i + 8); await Promise.all(b.map(get)); makeThumbs(b.map(idx)); }
   sync();
 })();
-window.__vexsim = { fourbar: () => CMDS.fourbar(), CMDS, get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO, get groups() { return groups; }, get sel() { return sel; }, PR, hdlG, get place() { return place; }, get grab() { return grab; }, changed: () => changed(), afterDrop: (ids) => afterDrop(ids), seatSel: ids => seatSel(ids) };
+window.__vexsim = { fourbar: () => CMDS.fourbar(), CMDS, orbit, get drive() { return driveUI; }, setMode: m => setMode(m), get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO, get groups() { return groups; }, get sel() { return sel; }, PR, hdlG, get place() { return place; }, get grab() { return grab; }, changed: () => changed(), afterDrop: (ids) => afterDrop(ids), seatSel: ids => seatSel(ids) };
