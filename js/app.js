@@ -308,7 +308,7 @@ function pickEx(e, ex) {
   const r = canvas.getBoundingClientRect();
   ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, cam);
   const h = ray.intersectObjects([...meshes.values()].filter(m => m.visible && !ex.has(m.userData.id) && partById(m.userData.id)?.kind !== 'string'), false)[0];
-  return h ? { id: h.object.userData.id, point: h.point.clone(), n: h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize(), mesh: h.object } : null;
+  return solidPick(h ? { id: h.object.userData.id, point: h.point.clone(), n: h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize(), mesh: h.object, dist: h.distance } : null, ex);
 }
 canvas.addEventListener('pointerdown', e => {
   grab = null; if (mode === 'drive') return;
@@ -333,7 +333,7 @@ canvas.addEventListener('pointermove', e => {
 function grabMove(e) {
   if (!grab || grab.pend || !e) return;
   grab.lastE = e;
-  const p = partById(grab.prim), pm = meshes.get(grab.prim), h = pickEx(e, grab.ex); grab.hitPt = h?.point || null;
+  const p = partById(grab.prim), pm = meshes.get(grab.prim), h0 = pickEx(e, grab.ex), h = altHeld ? h0 : holeSnap(h0, e, grab.ex); grab.hitPt = h?.point || null;
   const q0 = new THREE.Quaternion().setFromRotationMatrix(grab.M0);
   let Q = q0.clone(), pos, n;
   grab.axis = null;
@@ -365,7 +365,9 @@ function grabMove(e) {
     D.clone().multiply(M0).decompose(tp, tq, ts);
     const m = meshes.get(id), q = partById(id); m.position.copy(tp); m.quaternion.copy(tq); m.updateMatrixWorld(); q.pos = tp.toArray(); q.quat = tq.toArray();
   }
+  grab.hole = h?.hole && !grab.axis ? { h, v: h.hole } : null;
   dropPreview(grab, grab.ids, e);
+  showHoles(grab.hole?.h, grab.hole?.v);
   for (const q of parts) if (q.kind === 'string') stringMesh(q);
   drawOverlays();
 }
@@ -424,8 +426,95 @@ function pick(e) {
   ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
   ray.setFromCamera(ndc, cam);
   const h = ray.intersectObjects([...meshes.values()].filter(m => m.visible), false)[0];
-  if (!h) return null;
-  return { id: h.object.userData.id, point: h.point.clone(), n: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize() : new V(0, 1, 0), mesh: h.object };
+  return solidPick(h ? { id: h.object.userData.id, point: h.point.clone(), n: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize() : new V(0, 1, 0), mesh: h.object, dist: h.distance } : null, new Set([TMP]));
+}
+/* ---------- holes: plates count as solid under the cursor, and parts jump to real holes ---------- */
+// The meshes have real hole cut-outs, so a ray aimed at a hole would fall through to whatever is behind it. Each holed
+// plate face is also tested as a solid rectangle, which gives a clean normal and the list of holes on that face.
+const holeCache = new Map();
+function faceHoles(p) {
+  const key = p.kind + JSON.stringify(p.params);
+  if (holeCache.has(key)) return holeCache.get(key);
+  const out = [];
+  for (const pl of P.holePlates(p)) {
+    if (p.kind === 'plastic') continue;   // polycarbonate is drilled where you like
+    const hs = P.plateHoles(p, pl);
+    for (const s of [0, 1]) {
+      const n = new V(); n[pl.axis] = s ? 1 : -1; const f = pl.b[pl.axis][s];
+      out.push({ pl, n, f, holes: hs.map(h => { const v = new V(h.x, h.y, h.z); v[pl.axis] = f; return v; }) });
+    }
+  }
+  if (holeCache.size > 400) holeCache.clear();
+  holeCache.set(key, out); return out;
+}
+function facePick(ex) {
+  let best = null;
+  for (const p of parts) {
+    if (p.hidden || ex?.has(p.id) || p.id === TMP) continue;
+    const fh = faceHoles(p); if (!fh.length) continue;
+    const m = meshes.get(p.id); if (!m?.visible) continue; m.updateMatrixWorld();
+    const lr = ray.ray.clone().applyMatrix4(m.matrixWorld.clone().invert());
+    for (const F of fh) {
+      const a = F.pl.axis, d = lr.direction[a]; if (Math.abs(d) < 1e-9 || d * F.n[a] > 0) continue;
+      const t = (F.f - lr.origin[a]) / d; if (t <= 0 || (best && t >= best.dist)) continue;
+      const lp = lr.origin.clone().addScaledVector(lr.direction, t);
+      if (['x', 'y', 'z'].some(k => k !== a && (lp[k] < F.pl.b[k][0] - 1e-3 || lp[k] > F.pl.b[k][1] + 1e-3))) continue;
+      best = { id: p.id, point: lp.clone().applyMatrix4(m.matrixWorld), n: F.n.clone().transformDirection(m.matrixWorld), mesh: m, dist: t, F, lp };
+    }
+  }
+  return best;
+}
+// the nearer of the mesh hit and the solid-plate hit (on the same part, the plate wins: its normal is exact)
+function solidPick(h, ex) {
+  const f = facePick(ex);
+  if (!f) return h;
+  if (!h || f.dist <= h.dist + 0.03 || (h.id === f.id && f.dist - h.dist < 0.3)) return f;
+  return h;
+}
+// Where a part dropped at hit h should go: the nearest real hole on the face under the cursor. With nothing under the
+// cursor, a hole within a short reach on screen pulls it in, so dragging near a channel is enough.
+function holeSnap(h, e, ex) {
+  if (h && !h.F) return h;
+  if (!h && e) {
+    const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, cp = cam.position, w = new V();
+    let best = null, bd = Infinity;
+    for (const p of parts) {
+      if (p.hidden || ex?.has(p.id) || p.id === TMP) continue;
+      const fh = faceHoles(p); if (!fh.length) continue;
+      const m = meshes.get(p.id); if (!m?.visible) continue; m.updateMatrixWorld();
+      // reach: an inch (two hole spacings) on screen at this part’s distance, at least 30 px, at most 140 px
+      const c0 = new V().setFromMatrixPosition(m.matrixWorld), right = new V(1, 0, 0).applyQuaternion(cam.quaternion);
+      const a0 = c0.clone().project(cam), a1 = c0.clone().addScaledVector(right, 1).project(cam), ppi = Math.hypot((a1.x - a0.x) / 2 * r.width, (a1.y - a0.y) / 2 * r.height);
+      const reach = Math.min(140, Math.max(30, ppi));
+      for (const F of fh) {
+        const nw = F.n.clone().transformDirection(m.matrixWorld);
+        for (const lp of F.holes) {
+          w.copy(lp).applyMatrix4(m.matrixWorld); if (nw.dot(w.clone().sub(cp)) >= 0) break;   // face looks away from the camera
+          const sc = w.clone().project(cam), d = Math.hypot((sc.x + 1) / 2 * r.width - mx, (1 - sc.y) / 2 * r.height - my);
+          if (d < Math.min(bd, reach) && sc.z < 1) { bd = d; best = { id: p.id, point: w.clone(), n: nw, mesh: m, F, lp: lp.clone(), magnet: true }; }
+        }
+      }
+    }
+    return best;
+  }
+  return h;
+}
+// the hole a point on face F snaps to (local coordinates)
+const nearestHole = (F, lp) => { let b = null, bd = Infinity; for (const v of F.holes) { const d = v.distanceToSquared(lp); if (d < bd) { bd = d; b = v; } } return b; };
+// rings on the holes near the target, the target one bright
+const holeG = new THREE.Group(); holeG.renderOrder = 25; scene.add(holeG);
+const ringGeo = new THREE.RingGeometry(0.1, 0.15, 24), ringGeo2 = new THREE.RingGeometry(0.17, 0.26, 32);
+const ringMat = new THREE.MeshBasicMaterial({ color: 0x9fc4ff, transparent: true, opacity: 0.55, depthTest: false, side: THREE.DoubleSide });
+const ringMat2 = new THREE.MeshBasicMaterial({ color: 0x3fd17a, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide });
+function showHoles(h, target) {
+  holeG.clear(); if (!h?.F || !target) return;
+  const m = meshes.get(h.id); if (!m) return;
+  const nw = h.F.n.clone().transformDirection(m.matrixWorld), q = new THREE.Quaternion().setFromUnitVectors(new V(0, 0, 1), nw);
+  for (const v of h.F.holes) {
+    const d = v.distanceTo(target); if (d > 2.6) continue;
+    const ring = new THREE.Mesh(d < 1e-3 ? ringGeo2 : ringGeo, d < 1e-3 ? ringMat2 : ringMat); ring.renderOrder = 25;
+    ring.position.copy(v).applyMatrix4(m.matrixWorld).addScaledVector(nw, 0.015); ring.quaternion.copy(q); holeG.add(ring);
+  }
 }
 function groundPoint(e) {
   const r = canvas.getBoundingClientRect();
@@ -572,6 +661,7 @@ function latticeSnap(h, point) {
   const p = partById(h.id), m = meshes.get(h.id), inv = m.matrixWorld.clone().invert();
   const lp = point.clone().applyMatrix4(inv), ln = h.n.clone().transformDirection(inv);
   if (ROUND.has(p.kind)) { lp.y = 0; lp.z = 0; return lp.applyMatrix4(m.matrixWorld); }   // onto the shaft line
+  if (h.F && st) { const v = nearestHole(h.F, lp); if (v) { h.hole = v; const o = v.clone(); o[h.F.pl.axis] = lp[h.F.pl.axis]; return o.applyMatrix4(m.matrixWorld); } }
   const k = [0, 1, 2].reduce((a, i) => Math.abs(ln.getComponent(i)) > Math.abs(ln.getComponent(a)) ? i : a, 0);
   if (!st) return point.clone();
   const o = P.latticeOffset(p.kind), offs = [o.x, o.y, o.z];
@@ -623,13 +713,14 @@ function placePose(h, e) {
 function placeMove(e) {
   if (!e) return;
   place.lastE = e;
-  const h = pick(e), pose = placePose(h, e); place.pose = pose; place.hitPt = h?.point || null;
+  const h = altHeld ? pick(e) : holeSnap(pick(e), e, new Set([TMP])), pose = placePose(h, e); place.pose = pose; place.hitPt = h?.point || null; place.hole = h?.hole && !place.axis ? { h, v: h.hole } : null;
   if (!pose) { place.ghost.visible = false; clearPreview(); return; }
   place.ghost.visible = true;
   if (place.comp) { place.ghost.position.copy(pose.pos); place.ghost.quaternion.copy(pose.quat); return; }
   if (!place.tmp) { place.tmp = { id: TMP, kind: place.p.kind, params: place.p.params, pos: [0, 0, 0], quat: [0, 0, 0, 1], name: place.name }; parts.push(place.tmp); sync(); }
   place.tmp.pos = pose.pos.toArray(); place.tmp.quat = pose.quat.toArray(); syncParts([place.tmp]);
   dropPreview(place, [TMP], e);
+  showHoles(place.hole?.h, place.hole?.v);
   place.ghost.position.fromArray(place.tmp.pos); place.ghost.quaternion.fromArray(place.tmp.quat);
   place.ghost.material.emissive.setHex(place.cur?.bad ? 0xe5484d : 0x4c8dff);
 }
@@ -839,7 +930,7 @@ function seatSel(ids) {
 
 /* ---------- drop preview: while placing or dragging, show where the part will land and what gets bolted ---------- */
 const prevG = new THREE.Group(); scene.add(prevG);
-function clearPreview() { for (const c of [...prevG.children]) { prevG.remove(c); c.traverse(o => o.material?.dispose()); } $('#snapchip').hidden = true; }
+function clearPreview() { for (const c of [...prevG.children]) { prevG.remove(c); c.traverse(o => o.material?.dispose()); } holeG.clear(); $('#snapchip').hidden = true; }
 // st: the place or grab state. ids: parts that move (already sitting at the raw spot under the cursor). e: the pointer event.
 function dropPreview(st, ids, e) {
   const set = new Set(ids), group = parts.filter(p => set.has(p.id));
@@ -877,6 +968,7 @@ function dropPreview(st, ids, e) {
   if (st.axis) { txt = st.axis.blocked ? `On ${esc(st.axis.on.name)}, but it runs into something here` : `On ${esc(st.axis.on.name)}${st.axis.slid ? ', slid clear of what’s in the way' : ''}`; cls = st.axis.blocked ? 'bad' : ''; }
   else if (free) txt = 'Exact placement (Alt): no snap, no bolts';
   else if (o.bad) { txt = 'Passes through another part. R turns it, Alt drops it anyway'; cls = 'bad'; }
+  else if (o.asis && st.hole) { const on2 = partById(st.hole.h.id)?.name || ''; txt = `${AXIAL.has(group[0]?.kind) ? 'In a hole of' : 'Holes lined up on'} ${esc(on2)}${bolt ? ' · ' + bolt : ''}`; }
   else if (o.asis) txt = bolt ? `Touching · ${bolt}` : n > 1 ? 'Placed as it is' : '';
   else txt = `${o.nest ? 'Nests inside' : o.flip ? 'Turned over, flush on' : 'Flush on'} ${on}${bolt ? ' · ' + bolt : ' · no holes line up'}`;
   if (st.axis) txt += '<small>R turns it on the axis</small>';
@@ -2324,4 +2416,4 @@ setTimeout(makeThumbs, 50);
   for (let i = 0; i < rest.length; i += 8) { const b = rest.slice(i, i + 8); await Promise.all(b.map(get)); makeThumbs(b.map(idx)); }
   sync();
 })();
-window.__vexsim = { fourbar: () => CMDS.fourbar(), CMDS, orbit, get drive() { return driveUI; }, setMode: m => setMode(m), get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO, get groups() { return groups; }, get sel() { return sel; }, PR, hdlG, get place() { return place; }, get grab() { return grab; }, changed: () => changed(), afterDrop: (ids) => afterDrop(ids), seatSel: ids => seatSel(ids) };
+window.__vexsim = { fourbar: () => CMDS.fourbar(), CMDS, orbit, holeG, get drive() { return driveUI; }, setMode: m => setMode(m), get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO, get groups() { return groups; }, get sel() { return sel; }, PR, hdlG, get place() { return place; }, get grab() { return grab; }, changed: () => changed(), afterDrop: (ids) => afterDrop(ids), seatSel: ids => seatSel(ids) };
