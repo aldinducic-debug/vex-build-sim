@@ -4,6 +4,8 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OBB } from 'three/addons/math/OBB.js';
 import * as P from './parts.js';
+import * as S from './snap.js';
+import * as AS from './assembly.js';
 import * as A from './analysis.js';
 import { starter, fourBar, slideLift, claw, cascadeLift } from './templates.js';
 import * as M from './models.js';
@@ -34,7 +36,6 @@ function defaults() {
 
 /* ---------- renderer & scene ---------- */
 const vp = $('#vp'), canvas = $('#c');
-const TMP = '__place';   // id of the stand-in part used while placing
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -47,7 +48,8 @@ const ortho = new THREE.OrthographicCamera(-10, 10, 10, -10, -2000, 3000);
 let cam = persp;
 const orbit = new OrbitControls(cam, canvas);
 orbit.target.set(0, 5, 0); orbit.enableDamping = true; orbit.dampingFactor = 0.12;
-orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+orbit.zoomToCursor = true; orbit.minDistance = 2; orbit.maxDistance = 220;
 scene.add(new THREE.HemisphereLight(0xe6edff, 0x3a3d44, 0.9));
 const sun = new THREE.DirectionalLight(0xfff6ea, 2.2); sun.position.set(30, 60, 25); sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 200 }); sun.shadow.bias = -0.0005;
@@ -94,7 +96,7 @@ function sync() {
     m.position.fromArray(p.pos); m.quaternion.fromArray(p.quat); m.material.wireframe = wire;
     if (!!p.nest !== m.material.polygonOffset) { m.material.polygonOffset = !!p.nest; m.material.polygonOffsetFactor = -1; m.material.polygonOffsetUnits = -2; m.material.needsUpdate = true; }   // nested walls share a plane: draw this one in front
     if (p.kind === 'string') { m.position.set(0, 0, 0); m.quaternion.identity(); }
-    m.visible = p.id !== TMP && !p.hidden && (buildStep < 0 || order.indexOf(p.id) <= buildStep);
+    m.visible = !(isHeld(p) && !hold.r) && !p.hidden && (buildStep < 0 || order.indexOf(p.id) <= buildStep);
     m.updateMatrixWorld();
   }
   for (const p of parts) if (p.kind === 'string') stringMesh(p);
@@ -161,6 +163,7 @@ function paint() {
     m.material.emissive.setHex(cur ? 0x2f8f4f : s ? 0x1d5fd6 : hover === id ? 0x2a2d33 : 0);
     m.material.emissiveIntensity = s || cur ? 0.6 : 1;
   }
+  if (hold) look(true);
 }
 const partById = id => parts.find(p => p.id === id);
 function items() {
@@ -168,7 +171,7 @@ function items() {
 }
 
 /* ---------- history ---------- */
-const snapshot = () => JSON.stringify({ parts: parts.filter(p => p.id !== TMP), loads, groups });
+const snapshot = () => JSON.stringify({ parts: kept(), loads, groups });
 function pushUndo() { undoS.push(snapshot()); if (undoS.length > 120) undoS.shift(); redoS.length = 0; }
 function act(fn) { pushUndo(); fn(); changed(); }
 function restore(s) { const o = JSON.parse(s); parts = o.parts; loads = o.loads || []; groups = o.groups || []; sel = sel.filter(id => partById(id)); changed(); }
@@ -186,12 +189,12 @@ function changed() {
 }
 let dirty = false, thumbT;
 function flushSave() { clearTimeout(saveT); if (curD && dirty) { PR.save(curD, project()); dirty = false; } }
-const project = () => ({ app: 'vex-build-sim', version: 1, parts: parts.filter(p => p.id !== TMP), loads, groups, settings });
+const project = () => ({ app: 'vex-build-sim', version: 1, parts: kept(), loads, groups, settings });
 function loadProject(o, push = true) {
   if (!o || !Array.isArray(o.parts)) throw new Error('Not a VEX build sim design');
   for (const p of o.parts) if (!P.KINDS[p.kind]) throw new Error(`Unknown part kind: ${p.kind}`);
   if (push) pushUndo();
-  parts = o.parts.map(p => ({ id: String(p.id || uid()), name: String(p.name || P.label(p)), kind: p.kind, params: { ...P.LIB.find(l => l.kind === p.kind)?.params, ...p.params }, pos: p.pos.map(Number), quat: p.quat.map(Number), mass: p.mass ?? null, hidden: !!p.hidden, ...(p.link ? { link: String(p.link) } : {}), ...(p.g ? { g: String(p.g), sid: String(p.sid || '') } : {}), ...(p.color && P.COLORS[p.color] ? { color: p.color } : {}) }));
+  parts = o.parts.map(p => ({ id: String(p.id || uid()), name: String(p.name || P.label(p)), kind: p.kind, params: { ...P.LIB.find(l => l.kind === p.kind)?.params, ...p.params }, pos: p.pos.map(Number), quat: p.quat.map(Number), mass: p.mass ?? null, hidden: !!p.hidden, ...(p.link ? { link: String(p.link) } : {}), ...(p.nest ? { nest: 1 } : {}), ...(p.g ? { g: String(p.g), sid: String(p.sid || '') } : {}), ...(p.color && P.COLORS[p.color] ? { color: p.color } : {}) }));
   groups = (o.groups || []).filter(G => G && G.id).map(G => ({ id: String(G.id), name: String(G.name || 'Component'), src: String(G.src || ''), ver: +G.ver || 0 }));
   { const gs = new Set(groups.map(G => G.id)); for (const p of parts) if (p.g && !gs.has(p.g)) { delete p.g; delete p.sid; } }
   settings = { ...defaults(), ...(o.settings || {}) };
@@ -210,12 +213,12 @@ function loadProject(o, push = true) {
 const hdlG = new THREE.Group(); hdlG.renderOrder = 20; scene.add(hdlG);
 const hdlGeo = new THREE.ConeGeometry(0.2, 0.45, 18).rotateZ(-Math.PI / 2);   // points along +x
 const hdlMat = new THREE.MeshBasicMaterial({ color: 0xffb020, depthTest: false, transparent: true, opacity: 0.95 });
-let sizing = null, grabbing = false;   // grabbing: a part is being dragged, so the length handles hide
+let sizing = null;
 const sizable = p => p && p.kind !== 'string' && !P.KINDS[p.kind].fixed && (P.KINDS[p.kind].holes || p.kind === 'shaft' || p.kind === 'standoff');
 function sizeText(p) { return P.KINDS[p.kind].holes ? `${p.params.holes} holes · ${f1(p.params.holes * 0.5)}"` : `${p.params.len}" long`; }
 function updateHandles() {
   hdlG.clear();
-  const p = sel.length === 1 ? partById(sel[0]) : null, show = sizable(p) && !p.hidden && buildStep < 0 && mode === 'build' && !place && !grabbing && (tool === 'select' || tool === 'move') && !(fea && fea.ok);
+  const p = sel.length === 1 ? partById(sel[0]) : null, show = sizable(p) && !p.hidden && buildStep < 0 && mode === 'build' && !hold && (tool === 'select' || tool === 'move') && !(fea && fea.ok);
   $('#szlabel').hidden = !show; if (!show) return;
   const m = meshes.get(p.id); if (!m) return; m.updateMatrixWorld();
   const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox(); const bb = g.boundingBox, cy = (bb.min.y + bb.max.y) / 2, cz = (bb.min.z + bb.max.z) / 2;
@@ -262,7 +265,7 @@ canvas.addEventListener('pointerup', endSize, { capture: true }); canvas.addEven
 function select(ids, add = false) {
   if (add) { for (const id of ids) { const i = sel.indexOf(id); if (i >= 0) sel.splice(i, 1); else sel.push(id); } }
   else sel = [...ids];
-  paint(); gizmo(); renderOutliner(); renderProps(); status();
+  paint(); gizmo(); renderOutliner(); renderProps(); status(); dock();
 }
 function gizmo() {
   updateHandles();
@@ -302,122 +305,345 @@ tc.addEventListener('objectChange', () => {
   for (const p of parts) if (p.kind === 'string') stringMesh(p);
   drawOverlays(); renderXform();
 });
-/* ---------- grab: drag a selected part onto another part and it lands on the nearest holes ---------- */
-let grab = null;
-function pickEx(e, ex) {
-  const r = canvas.getBoundingClientRect();
-  ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, cam);
-  const h = ray.intersectObjects([...meshes.values()].filter(m => m.visible && !ex.has(m.userData.id) && partById(m.userData.id)?.kind !== 'string'), false)[0];
-  return solidPick(h ? { id: h.object.userData.id, point: h.point.clone(), n: h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize(), mesh: h.object, dist: h.distance } : null, ex);
+/* ---------- the part in your hand ---------- */
+// Everything moved by hand goes through here: a new part from the library, a part dragged off the model, a copy, an
+// inserted design, or a part picked up with Connect. js/snap.js decides where it lands; this moves it and shows it.
+let hold = null, press = null, box = null, dragItem = null, lastMove = null, holdQ = 0, altHeld = false;
+const lastEnd = new Map(), lastQ = new Map();   // how you last turned each kind of part: the next one comes out the same way
+const isHeld = p => !!hold?.fresh && hold.ids.has(p.id);
+const kept = () => hold?.fresh ? parts.filter(p => !hold.ids.has(p.id)) : parts;
+const movable = id => { const p = partById(id); return !!p && !['string', 'screw', 'nut'].includes(p.kind); };
+const linksNow = () => AS.links(items());
+
+// o: { prim, ids, grip, fresh, sticky, again, name, whole, newGroups, base, note }
+function beginHold(o) {
+  const ids = new Set(o.ids), ps = [o.prim, ...o.ids.filter(i => i !== o.prim)].map(partById);
+  hold = { ...o, ids, undo: o.undo || snapshot(), H: S.hold(ps, new THREE.Quaternion(...ps[0].quat), o.grip || null), W: S.world(parts, ids), start: ps.map(p => [p, [...p.pos], [...p.quat]]), touched: o.fresh ? [] : hardwareOf([...ids]).touched, key: '' };
+  if (!o.fresh) S.ignoreNow(hold.H, hold.W);
+  if (o.auto) { hold.H.auto = true; hold.H.end = lastEnd.get(ps[0].kind) || 0; }
+  tc.detach(); updateHandles(); $('#empty').hidden = true; look(true); dock();
+  const e = o.e || (o.fresh || o.sticky ? lastMove : null); if (e) { hold.lastE = e; stepHold(); }
 }
+// Held parts are see-through, so the holes under them stay in view.
+function look(on) {
+  if (!hold) return;
+  for (const id of hold.ids) {
+    const m = meshes.get(id); if (!m) continue; const t = m.material, bad = on && hold.r?.blocked;
+    if (t.transparent !== on) { t.transparent = on; t.needsUpdate = true; }
+    t.opacity = on ? 0.72 : 1; m.renderOrder = on ? 5 : 0;
+    t.emissive.setHex(on ? bad ? 0xe5484d : 0x2f6fe0 : 0); t.emissiveIntensity = on ? bad ? 0.7 : 0.45 : 1;
+    if (hold.fresh) m.visible = on ? !!hold.r : true;
+  }
+}
+const setRay = e => { const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, cam); return r; };
+// What is under the cursor, as a target for snap.js: a part with its face and nearest hole, a shaft, or the floor.
+function targetAt(e) {
+  const r = setRay(e), ex = hold.ids, mx = e.clientX - r.left, my = e.clientY - r.top;
+  let h = pickEx(e, ex);
+  const T = (id, x) => { const m = meshes.get(id); m.updateMatrixWorld(); return { p: partById(id), M: m.matrixWorld.clone(), ...x }; };
+  if (altHeld) return h ? T(h.id, { n: h.n, point: h.point }) : floorAt(e);
+  const near = nearShaft(mx, my, r, h, ex); if (near) return T(near.id, near);
+  if (!h) { const s = nearHole(mx, my, r, ex); if (s) return T(s.id, s); return floorAt(e); }
+  const p = partById(h.id), lp = h.lp || meshes.get(h.id).worldToLocal(h.point.clone()); let F = h.F;
+  if (!F && !S.AXIAL.has(p.kind)) {   // polycarbonate and edges: find the holed face the cursor is on
+    const ln = h.n.clone().transformDirection(meshes.get(h.id).matrixWorld.clone().invert());
+    F = S.faces(p).find(f => f.holes.length && f.n.dot(ln) > 0.99 && Math.abs(lp[f.pl.axis] - f.f) < 0.03);
+  }
+  return T(h.id, { n: h.n, point: h.point, F, v: F && S.nearestHole(F, lp) });
+}
+function floorAt(e) { const g = groundPoint(e); return g && Math.hypot(g.x, g.z) < 72 && cam.position.distanceTo(g) < 160 ? { floor: true, point: g } : null; }
+const toScreen = (w, r) => { const s = w.clone().project(cam); return { x: (s.x + 1) / 2 * r.width, y: (1 - s.y) / 2 * r.height, z: s.z }; };
+// Wheels, gears and collars want a shaft: one close to the cursor wins over what is behind it.
+function nearShaft(mx, my, r, h, ex) {
+  const k = hold.H.prim.kind; if (!S.AXIAL.has(k) || k === 'shaft' || k === 'standoff') return null;
+  let best = null, bd = 16; const v = h?.F && S.nearestHole(h.F, h.lp), hw = v && v.distanceTo(h.lp) < 0.4 && v.clone().applyMatrix4(meshes.get(h.id).matrixWorld);
+  for (const p of parts) {
+    if (p.kind !== 'shaft' || p.hidden || ex.has(p.id)) continue; const m = meshes.get(p.id); m.updateMatrixWorld();
+    if (hw) { const q = hw.clone().applyMatrix4(m.matrixWorld.clone().invert()); if (Math.hypot(q.y, q.z) < 0.07) return null; }   // pointing at the hole this shaft goes through: sit flush there
+    const at = t => new V(t, 0, 0).applyMatrix4(m.matrixWorld), a = toScreen(at(0), r), b = toScreen(at(+p.params.len), r), dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+    const u = L ? Math.max(0, Math.min(1, ((mx - a.x) * dx + (my - a.y) * dy) / L)) : 0, d = Math.hypot(a.x + u * dx - mx, a.y + u * dy - my), w = at(u * p.params.len);
+    if (d < bd && (!h || cam.position.distanceTo(w) < h.dist + 0.4)) { bd = d; best = { id: p.id, point: w, n: new V(1, 0, 0).transformDirection(m.matrixWorld) }; }
+  }
+  return best;
+}
+// With nothing under the cursor, a hole within half an inch pulls the part in.
+function nearHole(mx, my, r, ex) {
+  let best = null, bd = Infinity; const cp = cam.position, w = new V(), right = new V(1, 0, 0).applyQuaternion(cam.quaternion);
+  for (const p of parts) {
+    if (p.hidden || ex.has(p.id) || p.kind === 'plastic') continue;
+    const fh = S.faces(p), m = meshes.get(p.id); if (!fh.length || !m?.visible) continue; m.updateMatrixWorld();
+    const c0 = new V().setFromMatrixPosition(m.matrixWorld), a = toScreen(c0, r), b = toScreen(c0.clone().add(right), r), reach = Math.min(48, Math.max(14, Math.hypot(b.x - a.x, b.y - a.y) / 2));
+    for (const F of fh) {
+      const n = F.n.clone().transformDirection(m.matrixWorld);
+      for (const v of F.holes) {
+        w.copy(v).applyMatrix4(m.matrixWorld); if (n.dot(w.clone().sub(cp)) >= 0) break;   // faces away
+        const s = toScreen(w, r), d = Math.hypot(s.x - mx, s.y - my);
+        if (d < Math.min(bd, reach) && s.z < 1) { bd = d; best = { id: p.id, point: w.clone(), n, F, v }; }
+      }
+    }
+  }
+  return best;
+}
+// A bolted-on part keeps sliding along what it is attached to while you drag it. It lets go when you pull it clear, or
+// point straight at a hole on something else.
+function slideAt(e) {
+  const A = hold.slide; if (!A) return null;
+  const v = setRay(e), h = pickEx(e, hold.ids);
+  if (A.T.F && h?.F && !A.on.has(h.id) && h.dist < ray.ray.origin.distanceTo(A.O) + 6) return null;
+  if (!A.T.F) {   // off a shaft once the cursor is well to the side of it
+    const a = toScreen(A.O, v), b = toScreen(A.O.clone().add(new V(1, 0, 0).transformDirection(A.T.M)), v), dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, mx = e.clientX - v.left - a.x, my = e.clientY - v.top - a.y;
+    if ((L < 4 ? Math.hypot(mx, my) : Math.abs(mx * dy - my * dx) / L) > 48) return null;
+  }
+  setRay(e); return S.slide(hold.H, A, hold.W, ray.ray);
+}
+function moveHold(e) { hold.lastE = e; if (!holdQ) holdQ = requestAnimationFrame(() => { holdQ = 0; if (hold) stepHold(); }); }
+function stepHold() {
+  const e = hold.lastE; if (!e) return;
+  const exact = altHeld || !$('#autoS').checked, sl = !exact && slideAt(e), T = sl ? sl.T : targetAt(e), r = sl || S.solve(hold.H, T, hold.W, { exact, all: !!hold.whole });
+  hold.r = r; hold.exact = exact;
+  if (!r) { look(true); clearPreview(); return; }
+  setPose(hold.H, r); look(true);
+  const key = r.how + exact + !!r.blocked + [...r.pos.toArray(), ...r.quat.toArray()].map(v => v.toFixed(3));
+  if (key !== hold.key) {
+    hold.key = key; clearPreview();
+    hold.bolts = $('#autoB').checked && !exact && !r.blocked && r.how !== 'floor' ? findBolts(hold.ids) : { added: [], screws: 0, pivots: 0 };
+    for (const q of hold.bolts.added) if (q.kind === 'screw') { const g = ghostOf(q, 0x3fb86b); g.position.fromArray(q.pos); g.quaternion.fromArray(q.quat); prevG.add(g); }
+    if (r.hole && T.F) showHoles(T, T.F, r.hole, !!r.blocked);
+  }
+  if (!hold.fresh) { for (const q of parts) if (q.kind === 'string') stringMesh(q); drawOverlays(); renderXform(); }
+  chip(e, r);
+}
+// Put the held parts at pose r.
+function setPose(H, r) {
+  const M = new THREE.Matrix4().compose(r.pos, r.quat, new V(1, 1, 1)), p = new V(), q = new THREE.Quaternion(), s = new V();
+  for (const g of H.group) { M.clone().multiply(g.rel).decompose(p, q, s); g.p.pos = p.toArray().map(r4); g.p.quat = q.toArray().map(v => Math.round(v * 1e6) / 1e6); }
+  syncParts(H.group.map(g => g.p));
+}
+// The label by the cursor: what it lands on, and what holds it there.
+function chip(e, r) {
+  const el = $('#snapchip'), on = esc(r.on?.name || ''), b = hold.bolts, n = r.hole && S.holeName(r.on, r.hole);
+  const bolt = b?.screws ? `${b.screws} screw${b.screws > 1 ? 's' : ''}` : b?.pivots ? 'turns on one screw' : '';
+  let t = '';
+  if (r.blocked) t = `Runs into ${esc(r.blocked.name)}<small>Turn it (R), tip it (T) or pick another hole</small>`;
+  else if (hold.exact) t = 'Free placement: no snap, no screws';
+  else if (r.how === 'nest') t = `Inside ${on}${n ? ', ' + n : ''}`;
+  else if (r.how === 'slide') t = `Rides on ${on}`;
+  else if (r.how !== 'floor') t = `On ${on}${n ? ', ' + n : ''}`;
+  if (!r.blocked && bolt) t += ` · ${bolt}`;
+  if (!r.blocked && r.note) t += `<small>${r.note === 'turned' ? 'Turned to fit' : r.note[0].toUpperCase() + r.note.slice(1)}</small>`;
+  if (!r.blocked && b?.pivots && !b.screws && P.KINDS[hold.H.prim.kind].holes) t += '<small>Only one hole lines up. Tip it (T) to use more</small>';
+  if (hold.note) t += `<small>${hold.note}</small>`;
+  if (!t) { el.hidden = true; return; }
+  const v = vp.getBoundingClientRect();
+  el.innerHTML = t; el.className = 'snapchip' + (r.blocked ? ' bad' : ''); el.hidden = false;
+  el.style.left = Math.min(v.width - 270, e.clientX - v.left + 20) + 'px'; el.style.top = Math.min(v.height - 110, e.clientY - v.top + 20) + 'px';
+}
+function endHold() { look(false); hold = null; cancelAnimationFrame(holdQ); holdQ = 0; clearPreview(); }
+// Let go. again: keep another one in hand.
+function dropHold(again) {
+  if (holdQ) { cancelAnimationFrame(holdQ); holdQ = 0; stepHold(); }
+  const h = hold, r = h.r; if (!r) return h.fresh || h.sticky ? undefined : cancelHold();
+  if (r.blocked && !altHeld) {
+    if (h.fresh || h.sticky) return toast(`It would run into ${r.blocked.name}. Turn it (R), tip it (T) or pick another hole.`);
+    const n = r.blocked.name; cancelHold(); return toast(`Put back: there it would run into ${n}.`);
+  }
+  if (!h.fresh && h.start.every(([p, a]) => new V(...a).distanceTo(new V(...p.pos)) < 1e-3) && Math.abs(new THREE.Quaternion(...h.start[0][2]).dot(r.quat)) > 0.99999) return cancelHold();
+  if (!h.whole) { lastQ.set(h.H.prim.kind, r.quat.toArray()); if (h.auto) lastEnd.set(h.H.prim.kind, h.H.end); }
+  const first = h.fresh && kept().length === 0; endHold(); undoS.push(h.undo); if (undoS.length > 120) undoS.shift(); redoS.length = 0;
+  if (h.newGroups) groups.push(...h.newGroups);
+  settle(h.H, r, h.touched, h.exact);
+  if (again && h.again) return h.again();
+  if (!h.fresh || !again) { setTool('select'); select(h.base || [...h.ids]); }
+  if (first) glide();
+}
+// After parts land: old screws that joined them to the rest come out, new ones go in where holes line up.
+function settle(H, r, touched, exact) {
+  const ids = new Set(H.group.map(g => g.p.id)), bolt = $('#autoB').checked && !exact, own = H.prim;
+  if (r.how === 'nest') own.nest = 1; else delete own.nest;
+  sync();
+  const loose = bolt ? new Set(touched) : unbolted(touched); if (loose.size) { parts = parts.filter(p => !loose.has(p.id) && !loose.has(p.link)); sync(); }
+  const b = bolt ? findBolts(ids) : { added: [], screws: 0, pivots: 0 };
+  pushNamed(b.added); changed();
+  if (b.added.length) toast(boltMsg(b)); else if (loose.size) toast(`Taken off: ${loose.size} screw${loose.size > 1 ? 's' : ''} removed`);
+}
+function cancelHold() {
+  const h = hold; if (!h) return; press = null; orbit.enabled = true;
+  for (const [p, a, b] of h.start) { p.pos = a; p.quat = b; }
+  endHold();
+  if (h.fresh) { parts = parts.filter(p => !h.ids.has(p.id)); sync(); } else { sync(); for (const q of parts) if (q.kind === 'string') stringMesh(q); drawOverlays(); renderXform(); }
+  gizmo(); paint(); dock();
+}
+
+/* ---- picking things up ---- */
+// The parts that move when you drag part id: it (or its component, or the selection), what hangs off it, and their screws.
+function dragSet(id, alone) {
+  const p = partById(id); let base = sel.includes(id) ? sel.filter(movable) : p.g ? groupIds(p.g).filter(movable) : [id]; if (!base.includes(id)) base = [id];
+  const all = [...new Set([...base, ...AS.carried(linksNow(), base, parts.map(q => q.id), alone)])];
+  return { base, ids: [...new Set([...all, ...hardwareOf(all).carry])], extra: all.length - base.length };
+}
+function pickUp(h, o = {}) {
+  const d = dragSet(h.id, o.alone), m = meshes.get(h.id); m.updateMatrixWorld();
+  const n = d.extra, note = n ? `Bringing ${n} attached part${n > 1 ? 's' : ''}. Hold Ctrl as you start to take just this one` : '';
+  const L = linksNow(), held = new Set(d.ids);
+  beginHold({ prim: h.id, ids: d.ids, base: d.base, grip: m.worldToLocal(h.point.clone()), note, ...o, e: null });
+  if (!o.sticky) { hold.slide = S.slideFrom(hold.H, hold.W, h.point); if (hold.slide) hold.slide.on = new Set(d.ids.flatMap(id => [...(L.get(id) || [])]).filter(id => !held.has(id))); }
+  if (o.e) { hold.lastE = o.e; stepHold(); }
+}
+// Take new parts in hand. They join the model when you drop them.
+function takeNew(ps, o = {}) { const undo = o.undo || snapshot(); parts.push(...ps); sync(); beginHold({ prim: ps[0].id, ids: ps.map(p => p.id), fresh: true, ...o, undo }); }
+function startPlace(i, params) {
+  const L = P.LIB[i];
+  if (L.kind === 'plastic') return setTool('sketch');
+  if (L.kind === 'screw' || L.kind === 'nut') { setTool('bolt'); return toast('Click a hole to put a screw and nut through it.'); }
+  setTool('select'); if (sel.length) select([]);
+  const p = { id: uid(), kind: L.kind, params: structuredClone(params || L.params), pos: [0, 0, 0], quat: lastQ.get(L.kind) || P.defaultQuat(L.kind), name: uniqueName(L.name.replace(/ \d+×[\d×]*$/, '')), mass: null };
+  takeNew([p], { auto: true, name: L.name, again: () => startPlace(i, p.params) });
+}
+function holdLength(d) {
+  const p = hold.H.prim, pr = p.params;
+  if ('holes' in pr && !P.KINDS[p.kind].fixed) pr.holes = Math.max(1, Math.min(70, pr.holes + d));
+  else if (p.kind === 'shaft' || p.kind === 'standoff') pr.len = Math.max(0.5, Math.min(24, pr.len + d * 0.5));
+  else return;
+  sync(); hold.key = ''; look(true); stepHold(); dock();
+}
+function holdKey(k, back) {
+  if (k === 'r') S.turn(hold.H, hold.r, back); else if (k === 't') back ? S.stand(hold.H, hold.r) : S.tip(hold.H, hold.r);
+  else if (k === 'tab') { hold.H.end = (hold.H.end + 1) % 3; }
+  hold.slide = null; hold.key = ''; stepHold(); dock();
+}
+
 canvas.addEventListener('pointerdown', e => {
-  grab = null; if (mode === 'drive') return;
-  if (e.button !== 0 || place || buildStep >= 0 || mode !== 'build' || !['select', 'move', 'rotate'].includes(tool) || tc.axis) return;
-  const h = pick(e); if (!h || !sel.includes(h.id) || partById(h.id)?.kind === 'string') return;
-  orbit.enabled = false; grab = { pend: true, x: e.clientX, y: e.clientY, h, pid: e.pointerId };
+  press = null; if (mode !== 'build' || e.button !== 0 || hold || buildStep >= 0 || !['select', 'move', 'rotate'].includes(tool) || tc.axis) return;
+  const h = pick(e);
+  if (!h) { if (e.shiftKey && tool === 'select') { orbit.enabled = false; box = { x: e.clientX, y: e.clientY, pid: e.pointerId }; } return; }
+  if (!movable(h.id)) return;
+  orbit.enabled = false; press = { x: e.clientX, y: e.clientY, h, pid: e.pointerId, alone: e.ctrlKey || e.metaKey };
 }, { capture: true });
 canvas.addEventListener('pointermove', e => {
-  if (!grab) return;
-  if (grab.pend) {
-    if (Math.hypot(e.clientX - grab.x, e.clientY - grab.y) < 5) return;
-    pushUndo(); canvas.setPointerCapture(grab.pid); tc.detach();
-    const solidSel = sel.filter(id => partById(id)?.kind !== 'string'), hw = hardwareOf(solidSel), ids = [...new Set([...solidSel, ...hw.carry])];
-    const pm = meshes.get(grab.h.id); pm.updateMatrixWorld();
-    grab = { ids, pid: grab.pid, ex: new Set(ids), touched: hw.touched, prim: grab.h.id, M0: pm.matrixWorld.clone(), off: pm.position.clone().sub(grab.h.point),
-      start: ids.map(id => { const m = meshes.get(id); m.updateMatrix(); return [id, m.matrix.clone()]; }) };
-    grabbing = true; updateHandles();
-    hint('Drop it on a face: the label shows how it fits and the green screws what bolts. R turns it, Tab picks another fit, Alt drops it exactly.');
+  lastMove = e;
+  if (box) return drawBox(e);
+  if (press && !hold) {
+    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
+    canvas.setPointerCapture(press.pid); pickUp(press.h, { alone: press.alone, e });
   }
-  grabMove(e);
+  if (hold && (press || !e.buttons)) moveHold(e);
 }, { capture: true });
-function grabMove(e) {
-  if (!grab || grab.pend || !e) return;
-  grab.lastE = e;
-  const p = partById(grab.prim), pm = meshes.get(grab.prim), h0 = pickEx(e, grab.ex), h = altHeld ? h0 : holeSnap(h0, e, grab.ex); grab.hitPt = h?.point || null;
-  const q0 = new THREE.Quaternion().setFromRotationMatrix(grab.M0);
-  let Q = q0.clone(), pos, n;
-  grab.axis = null;
-  if (h && AXIAL.has(p.kind)) { pm.geometry.computeBoundingBox(); grab.axis = axisPose(p.kind, pm.geometry.boundingBox, h, h.point, grab.yaw, grab.ex); }
-  if (grab.axis) { pos = grab.axis.pos; Q = grab.axis.quat; n = null; }
-  else if (h) {
-    n = h.n;
-    if (AXIAL.has(p.kind)) {
-      Q = new THREE.Quaternion().setFromUnitVectors(new V(1, 0, 0).applyQuaternion(q0).normalize(), n).multiply(q0);
-      const wa = inPlaneAxis(Q, n), wb = inPlaneAxis(meshes.get(h.id).quaternion, n), ang = Math.atan2(new V().crossVectors(wa, wb).dot(n), wa.dot(wb));
-      Q = new THREE.Quaternion().setFromAxisAngle(n, ang - Math.round(ang / (Math.PI / 2)) * (Math.PI / 2)).multiply(Q);
-    }
-    if (grab.yaw) Q = new THREE.Quaternion().setFromAxisAngle(n, grab.yaw * Math.PI / 2).multiply(Q);
-    const off = AXIAL.has(p.kind) ? new V() : grab.off.clone().addScaledVector(n, -grab.off.dot(n));
-    const sp = latticeSnap(h, h.point.clone().add(off)); pos = sp.addScaledVector(n, -sp.clone().sub(h.point).dot(n));
-  } else {
-    const g = groundPoint(e); if (!g) return;
-    n = new V(0, 1, 0); const t = g.add(grab.off.clone().setY(0)); pos = new V(Math.round(t.x * 2) / 2, 0, Math.round(t.z * 2) / 2);
-    if (grab.yaw) Q = new THREE.Quaternion().setFromAxisAngle(n, grab.yaw * Math.PI / 2).multiply(Q);
-  }
-  if (n) {
-    pm.geometry.computeBoundingBox(); const bb = pm.geometry.boundingBox; let lift = Infinity;
-    for (let c = 0; c < 8; c++) lift = Math.min(lift, new V(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z).applyQuaternion(Q).dot(n));
-    lift = -lift; if (h && AXIAL.has(p.kind)) lift = axialLift(p.kind, lift, n);
-    pos.addScaledVector(n, lift);
-  }
-  const D = new THREE.Matrix4().compose(pos, Q, new V(1, 1, 1)).multiply(grab.M0.clone().invert()), tp = new V(), tq = new THREE.Quaternion(), ts = new V();
-  for (const [id, M0] of grab.start) {
-    D.clone().multiply(M0).decompose(tp, tq, ts);
-    const m = meshes.get(id), q = partById(id); m.position.copy(tp); m.quaternion.copy(tq); m.updateMatrixWorld(); q.pos = tp.toArray(); q.quat = tq.toArray();
-  }
-  grab.hole = h?.hole && !grab.axis ? { h, v: h.hole } : null;
-  dropPreview(grab, grab.ids, e);
-  showHoles(grab.hole?.h, grab.hole?.v);
-  for (const q of parts) if (q.kind === 'string') stringMesh(q);
-  drawOverlays();
+const release = e => {
+  if (box) { orbit.enabled = true; const b = box; box = null; $('#marquee').hidden = true; if (Math.hypot(e.clientX - b.x, e.clientY - b.y) > 5) { boxSelect(b, e); justDragged = true; } return; }
+  if (!press) return; press = null; orbit.enabled = true;
+  if (hold && !hold.fresh && !hold.sticky) { hold.lastE = e; justDragged = true; stepHold(); dropHold(); }
+};
+canvas.addEventListener('pointerup', release, { capture: true });
+canvas.addEventListener('pointercancel', () => { if (press && hold) cancelHold(); press = null; box = null; $('#marquee').hidden = true; orbit.enabled = true; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+// Shift-drag on empty space selects what the box covers.
+function drawBox(e) {
+  const v = vp.getBoundingClientRect(), s = $('#marquee').style; $('#marquee').hidden = false;
+  s.left = Math.min(box.x, e.clientX) - v.left + 'px'; s.top = Math.min(box.y, e.clientY) - v.top + 'px'; s.width = Math.abs(e.clientX - box.x) + 'px'; s.height = Math.abs(e.clientY - box.y) + 'px';
 }
-const endGrab = () => {
-  if (!grab) return; orbit.enabled = true;
-  if (grab.pend) { grab = null; return; }
-  const g = grab; grab = null; grabbing = false; justDragged = true; clearPreview();
-  for (const id of g.ids) { const q = partById(id); q.pos = q.pos.map(r4); q.quat = q.quat.map(v => Math.round(v * 1e6) / 1e6); if (!P.isHardware(q.kind)) { if (g.cur?.nest) q.nest = 1; else delete q.nest; } }
-  const loose = unbolted(g.touched); if (loose.size) parts = parts.filter(q => !loose.has(q.id) && !loose.has(q.link));
-  changed(); afterDrop(g.ids, loose.size ? `Unbolted ${loose.size} screw${loose.size > 1 ? 's' : ''}. ` : '', { noSeat: true }); hint();
-};
-const cancelGrab = () => {
-  if (!grab) return; orbit.enabled = true; const was = grab; grab = null; grabbing = false; clearPreview();
-  if (!was.pend) { try { canvas.releasePointerCapture(was.pid); } catch {} restore(undoS.pop()); justDragged = true; toast('Move cancelled'); }
-  hint();
-};
-canvas.addEventListener('pointerup', endGrab, { capture: true }); canvas.addEventListener('pointercancel', endGrab);
+function boxSelect(b, e) {
+  const r = canvas.getBoundingClientRect(), [x0, x1] = [b.x, e.clientX].sort((p, q) => p - q), [y0, y1] = [b.y, e.clientY].sort((p, q) => p - q);
+  select(parts.filter(p => !p.hidden && p.kind !== 'string' && meshes.get(p.id)?.visible).filter(p => { const s = toScreen(new THREE.Box3().setFromObject(meshes.get(p.id)).getCenter(new V()), r); return s.z < 1 && s.x + r.left > x0 && s.x + r.left < x1 && s.y + r.top > y0 && s.y + r.top < y1; }).map(p => p.id));
+}
+// Double-click: everything joined to this part, screws and all.
+canvas.addEventListener('dblclick', e => {
+  if (mode !== 'build' || tool !== 'select' || hold) return; const h = pick(e); if (h) selectJoined([h.id]);
+});
+function selectJoined(ids) { const c = [...AS.connected(linksNow(), ids.filter(movable))]; if (c.length) select([...new Set([...c, ...hardwareOf(c).carry])]); }
+
+/* ---- turning and nudging what is selected, without letting go of what it is bolted to ---- */
+const mainSel = () => { const l = sel.filter(movable); return l.length ? l[l.length - 1] : null; };
+function selHand() {
+  const id = mainSel(); if (!id) return null;
+  const d = dragSet(id), ids = new Set(d.ids), ps = [id, ...d.ids.filter(i => i !== id)].map(partById), W = S.world(parts, ids), H = S.hold(ps, new THREE.Quaternion(...ps[0].quat)); S.ignoreNow(H, W);
+  return { H, W, base: d.base, touched: hardwareOf(d.ids).touched, prim: ps[0] };
+}
+function place2(s, r) {
+  if (r.blocked) return toast(`It would run into ${r.blocked.name}.`);
+  pushUndo(); setPose(s.H, r); settle(s.H, r, s.touched, false); select(s.base);
+}
+function spinSel(k, back) {
+  const s = selHand(); if (!s) return; const at = S.attachment(s.prim, s.W), q = s.H.Q.clone();
+  if (at) {
+    s.H.grip = at.grip; const now = { quat: q, n: at.T.n, how: 'hole' };
+    if (S.AXIAL.has(s.prim.kind) && k === 'r') s.H.Q = new THREE.Quaternion().setFromAxisAngle(at.T.n, (back ? -1 : 1) * Math.PI / 2).multiply(q), s.H.turned = true;
+    else if (k === 'r') S.turn(s.H, now, back); else S.tip(s.H, now);
+    if (S.AXIAL.has(s.prim.kind) && k === 't' && new V(1, 0, 0).applyQuaternion(q).dot(at.T.n) < 0) s.H.far = false;   // already on the far side: bring it back
+    return place2(s, S.solve(s.H, at.T, s.W));
+  }
+  const bb = new THREE.Box3().setFromObject(meshes.get(s.prim.id)), c = bb.getCenter(new V()), now = { quat: q, n: new V(0, 1, 0), how: 'floor' };
+  k === 'r' ? S.turn(s.H, now, back) : back ? S.stand(s.H, now) : S.tip(s.H, now);
+  const r = S.solve(s.H, { floor: true, point: new V(c.x, 0, c.z) }, { others: [], ignore: new Set(), low: 0 }); r.pos.y += bb.min.y;
+  r.blocked = S.blockedBy(s.H, new THREE.Matrix4().compose(r.pos, r.quat, new V(1, 1, 1)), s.W); place2(s, r);
+}
+// Arrow keys: one hole at a time, in the direction you see it. Shift+up/down lifts and lowers.
+function nudge(key, up, fine) {
+  const s = selHand(); if (!s) return; const M = S.matOf(s.prim), rt = new V(1, 0, 0).applyQuaternion(cam.quaternion);
+  let ax = ['x', 'y', 'z'].map((k, i) => new V().setFromMatrixColumn(M, i).normalize()).filter(a => Math.abs(a.y) < 0.2).sort((a, b) => Math.abs(b.dot(rt)) - Math.abs(a.dot(rt)))[0] || new V(1, 0, 0);
+  if (ax.dot(rt) < 0) ax.negate();
+  const d = up ? new V(0, key === 'arrowup' ? 1 : -1, 0) : key === 'arrowright' ? ax : key === 'arrowleft' ? ax.negate() : new V(0, 1, 0).cross(ax).multiplyScalar(key === 'arrowup' ? 1 : -1);
+  const at = S.attachment(s.prim, s.W), onShaft = at && at.T.p.kind === 'shaft' || S.SPIN.has(s.prim.kind);
+  const pos = new V(...s.prim.pos).addScaledVector(d, fine || onShaft ? 0.125 : 0.5), quat = s.H.Q;
+  place2(s, { pos, quat, how: s.prim.nest ? 'nest' : 'move', blocked: S.blockedBy(s.H, new THREE.Matrix4().compose(pos, quat, new V(1, 1, 1)), s.W, !!s.prim.nest) });
+}
+function unboltSel() {
+  const t = new Set(hardwareOf(sel.filter(movable)).touched); if (!t.size) return toast('Nothing is bolted to it');
+  act(() => { parts = parts.filter(p => !t.has(p.id) && !t.has(p.link)); }); toast(`${t.size} screw${t.size > 1 ? 's' : ''} removed`);
+}
+
+/* ---- the bar at the bottom: what you can do right now ---- */
+const kb = k => `<kbd>${k}</kbd>`, cb = (a, t, k, c = '') => `<button data-c="${a}" class="${c}">${t}${k ? kb(k) : ''}</button>`;
+function dock() {
+  const el = $('#ctx'); let h = ''; const move = !hold && (tool === 'move' || tool === 'rotate');
+  $('#mvopts').hidden = !move; const P1 = hold ? hold.H.prim : sel.length === 1 ? partById(sel[0]) : null;
+  const len = P1 && sizable(P1) ? `<span class="len">${cb('shorter', '−', '', 'sq')}<b>${P.KINDS[P1.kind].holes ? `${P1.params.holes} hole${P1.params.holes > 1 ? 's' : ''}` : `${P1.params.len}"`}</b>${cb('longer', '+', '', 'sq')}</span>` : '';
+  if (mode !== 'build') { el.hidden = true; return; }
+  if (hold) h = `<b class="nm">${esc(hold.name || P1.name)}</b>${len}${cb('turn', 'Turn', 'R')}${cb('tip', S.AXIAL.has(P1.kind) ? 'Other side' : 'Tip', 'T')}${P.KINDS[P1.kind].holes ? cb('grip', ['Hold by the end', 'Other end', 'Hold by the middle'][hold.H.end], 'Tab') : ''}${cb('cancel', hold.fresh ? 'Cancel' : 'Put back', 'Esc')}`;
+  else if (tool === 'bolt' || tool === 'pivot') h = `<span class="seg"><button data-c="bolt" aria-pressed="${tool === 'bolt'}">Screw and nut${kb('B')}</button><button data-c="pivot" aria-pressed="${tool === 'pivot'}">Pivot${kb('V')}</button></span>`;
+  else if (sel.length && (tool === 'select' || move)) {
+    const s = sel.map(partById).filter(Boolean), hw = s.every(p => P.isHardware(p.kind) || p.kind === 'string');
+    h = `<b class="nm">${s.length > 1 ? `${s.length} parts` : esc(s[0]?.name || '')}</b>${len}${hw ? '' : cb('turn', 'Turn', 'R') + cb('tip', S.AXIAL.has(partById(mainSel())?.kind) ? 'Other side' : 'Tip', 'T') + cb('dup', 'Copy', 'Ctrl+D') + (hardwareOf(s.map(p => p.id)).touched.length ? cb('unbolt', 'Unbolt', '') : '')}${cb('del', 'Delete', 'Del', 'danger')}`;
+  }
+  el.innerHTML = h; el.hidden = !h; if ((hold && !hold.sticky) || tool === 'select') hint();
+}
+$('#ctx').addEventListener('click', e => {
+  const a = e.target.closest('[data-c]')?.dataset.c; if (!a) return;
+  if (hold) return ({ shorter: () => holdLength(-1), longer: () => holdLength(1), turn: () => holdKey('r'), tip: () => holdKey('t'), grip: () => holdKey('tab'), cancel: cancelModes })[a]?.();
+  ({ shorter: () => changeLength(-1), longer: () => changeLength(1), turn: () => spinSel('r'), tip: () => spinSel('t'), dup: duplicate, unbolt: unboltSel, del, bolt: () => setTool('bolt'), pivot: () => setTool('pivot') })[a]?.();
+});
 function setTool(t) {
-  cancelModes(); tool = t; if (t === 'sketch' || t === 'string') $('#empty').hidden = true; mate = null; if (t !== 'measure') clearMeasure();
-  $$('#tools button[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t));
-  gizmo(); hint();
+  cancelModes(); tool = t; if (t === 'sketch' || t === 'string') $('#empty').hidden = true; if (t !== 'measure') clearMeasure();
+  $$('#tools button[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t || (t === 'pivot' && b.dataset.tool === 'bolt') || (t === 'rotate' && b.dataset.tool === 'move')));
+  gizmo(); hint(); dock();
 }
 const HINTS = {
-  select: 'Click a part to select it, Shift-click to add more. Drag a selected part onto another part to attach it. Left-drag orbits, right-drag pans, scroll zooms. \\ hides the side panels.',
-  move: 'Drag the arrows to move along an axis, or the squares to move in a plane. Snaps to the 0.5" hole grid.',
-  rotate: 'Drag a ring to rotate. Snaps to the angle set at bottom right.',
-  mate: 'Joint: click a face on the part to move, then the face it should sit against. Holes line up automatically.',
+  select: 'Drag a part to move it. Drag empty space or right-drag to look around.',
+  move: 'Drag an arrow to move along it. E switches to rings that turn the part.',
+  rotate: 'Drag a ring to turn the part. W switches back to arrows.',
+  mate: 'Click the hole you want to hold the part by, then click the hole it goes to.',
   measure: 'Click two points to measure between them.',
-  load: 'Click a structural part where a force acts. Edit its size and direction under Analyze, then Stress.',
-  bolt: 'Bolt: hover over a hole and click to fit a screw and nut. Shift+B bolts every overlap automatically.',
-  pivot: 'Pivot bolt: click a hole to fit a shoulder screw. The parts it joins turn about it (a hinge).',
-  sketch: 'Sketch plastic: click a face (or the floor) to start drawing on it.',
-  string: 'String: click points on parts to run rope or a rubber band between them. Points snap to holes.',
+  load: 'Click a part where a force acts. Set its size and direction under Analyze, Stress.',
+  bolt: 'Click a hole to put a screw and nut through it.',
+  pivot: 'Click a hole to put a pivot through it. The parts it joins turn about it.',
+  sketch: 'Click a face or the floor to start drawing polycarbonate on it.',
+  string: 'Click points on parts to run rope or a rubber band between them.',
 };
-let mate = null;
 // One key places each common part.
-const QUICK = { c: 'C-channel 1×2×1', a: 'Angle 2×2', d: 'Standoff', n: 'Nylon spacer', k: 'Shaft collar', t: 'High-strength shaft 1/4"', o: 'Omni wheel 3.25"', y: 'Gear 36T', u: 'V5 Smart Motor 11W',
+const QUICK = { c: 'C-channel 1×2×1', a: 'Angle 2×2', d: 'Standoff', n: 'Nylon spacer', k: 'Shaft collar', x: 'High-strength shaft 1/4"', o: 'Omni wheel 3.25"', y: 'Gear 36T', u: 'V5 Smart Motor 11W',
   'Shift+s': 'Linear slide rail', 'Shift+t': 'Slide truck', 'Shift+g': 'Rack gear', 'Shift+p': 'Pneumatic cylinder', 'Shift+f': 'Flat bar 2×', 'Shift+c': 'C-channel 1×5×1', 'Shift+w': 'Pulley (string spool)' };
 const keyOf = name => { const k = Object.keys(QUICK).find(x => QUICK[x] === name); return k ? k.replace('Shift+', 'Shift+').replace(/(^|\+)([a-z])$/, (m, a, b) => a + b.toUpperCase()) : ''; };
-const KEYS = [['Build', [['Space', 'Find any part by name'], ['B / V', 'Bolt / pivot bolt (a hinge)'], ['Shift+B', 'Snap the selection flush and bolt it'], ['Drag', 'Drag a selected part onto another to attach it'], ['Alt + drop', 'Place exactly, no snap or bolt'], ['S', 'String or rubber band'], ['P', 'Sketch polycarbonate'], ['I', 'Insert a part design from this project'], ['[ / ]', 'Shorter / longer by a hole (Shift: 5)'], ['R / T', 'While placing: turn / stand up']]],
+const KEYS = [['Move parts', [['Drag', 'Move a part. What you attached to it comes too'], ['Ctrl + drag', 'Move only that part'], ['R', 'Turn it a quarter'], ['T', 'Tip it onto its next side, or the other side of the plate'], ['Shift+T', 'Stand it on end'], ['Tab', 'In your hand: hold it by the end'], ['Arrows', 'Move the selection one hole'], ['Shift + up / down', 'Raise or lower one hole'], ['[ / ]', 'Shorter or longer by a hole (Shift: 5)'], ['Alt', 'Free placement: no snap, no screws'], ['Shift + click', 'Place it and keep another in hand'], ['Esc', 'Put it back']]],
+  ['Build', [['Space', 'Find any part by name'], ['Ctrl+D', 'Copy: the copy is in your hand'], ['J', 'Connect: pick a hole, then the hole it goes to'], ['B / V', 'Bolt / pivot bolt (a hinge)'], ['Shift+B', 'Snap the selection flush and bolt it'], ['S', 'String or rubber band'], ['P', 'Sketch polycarbonate'], ['I', 'Insert a part design from this project']]],
   ['Parts', Object.entries(QUICK).map(([k, n]) => [keyOf(n), n])],
-  ['Edit', [['Q / W / E', 'Select, move, rotate'], ['J', 'Joint: face onto face'], ['M', 'Measure'], ['L', 'Add a force'], ['Ctrl+D', 'Duplicate'], ['Shift+M', 'Mirror across centre'], ['Delete / X', 'Delete'], ['H / Alt+H', 'Hide / show all'], ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'], ['Ctrl+S', 'Save to a file']]],
-  ['View', [['F', 'Fit'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Z', 'Wireframe'], ['\\', 'Hide or show both side panels'], ['Alt+1 / 2 / 3 / 4', 'Build, Check, Drive, Auton'], ['?', 'This list']]]];
+  ['Edit', [['Double-click', 'Select everything joined to a part'], ['Shift + drag', 'On empty space: box select'], ['W / E', 'Exact move: arrows / rings'], ['M', 'Measure'], ['L', 'Add a force'], ['Shift+M', 'Mirror across centre'], ['Delete', 'Delete'], ['H / Alt+H', 'Hide / show all'], ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'], ['Ctrl+S', 'Save to a file']]],
+  ['View', [['Right-drag', 'Look around'], ['Middle-drag', 'Pan'], ['Scroll', 'Zoom to the cursor'], ['F', 'Fit'], ['1 / 3 / 7 / 0', 'Front, right, top, iso'], ['5', 'Orthographic'], ['Z', 'Wireframe'], ['\\\\', 'Hide or show both side panels'], ['Alt+1 / 2 / 3 / 4', 'Build, Check, Drive, Auton'], ['?', 'This list']]]];
 function openKeys() {
   $('#keys .kgrid').innerHTML = KEYS.map(([h, rows]) => `<section><h3>${h}</h3>${rows.map(([k, d]) => `<div class="rowi"><span>${esc(d)}</span><kbd>${esc(k)}</kbd></div>`).join('')}</section>`).join('');
   $('#keys').hidden = false;
 }
 $('#keys').addEventListener('click', e => { if (e.target === $('#keys') || e.target.closest('[data-close]')) $('#keys').hidden = true; });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#keys').hidden) { $('#keys').hidden = true; e.stopImmediatePropagation(); } }, true);
-function hint(t) { $('#hint').textContent = t || (tool === 'mate' && mate ? 'Now click the face it should sit against.' : HINTS[tool]); }
+function hint(t) { const e = $('#hint'); e.textContent = t || HINTS[tool]; e.hidden = !t && tool === 'select' && (!!hold || sel.length > 0); }
 
 /* ---------- picking ---------- */
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -426,32 +652,16 @@ function pick(e) {
   ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
   ray.setFromCamera(ndc, cam);
   const h = ray.intersectObjects([...meshes.values()].filter(m => m.visible), false)[0];
-  return solidPick(h ? { id: h.object.userData.id, point: h.point.clone(), n: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize() : new V(0, 1, 0), mesh: h.object, dist: h.distance } : null, new Set([TMP]));
+  return solidPick(h ? { id: h.object.userData.id, point: h.point.clone(), n: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize() : new V(0, 1, 0), mesh: h.object, dist: h.distance } : null, new Set());
 }
-/* ---------- holes: plates count as solid under the cursor, and parts jump to real holes ---------- */
+/* ---------- holes: plates count as solid under the cursor ---------- */
 // The meshes have real hole cut-outs, so a ray aimed at a hole would fall through to whatever is behind it. Each holed
 // plate face is also tested as a solid rectangle, which gives a clean normal and the list of holes on that face.
-const holeCache = new Map();
-function faceHoles(p) {
-  const key = p.kind + JSON.stringify(p.params);
-  if (holeCache.has(key)) return holeCache.get(key);
-  const out = [];
-  for (const pl of P.holePlates(p)) {
-    if (p.kind === 'plastic') continue;   // polycarbonate is drilled where you like
-    const hs = P.plateHoles(p, pl);
-    for (const s of [0, 1]) {
-      const n = new V(); n[pl.axis] = s ? 1 : -1; const f = pl.b[pl.axis][s];
-      out.push({ pl, n, f, holes: hs.map(h => { const v = new V(h.x, h.y, h.z); v[pl.axis] = f; return v; }) });
-    }
-  }
-  if (holeCache.size > 400) holeCache.clear();
-  holeCache.set(key, out); return out;
-}
 function facePick(ex) {
   let best = null;
   for (const p of parts) {
-    if (p.hidden || ex?.has(p.id) || p.id === TMP) continue;
-    const fh = faceHoles(p); if (!fh.length) continue;
+    if (p.hidden || ex?.has(p.id) || p.kind === 'plastic') continue;   // polycarbonate isn't a rectangle: its mesh is solid anyway
+    const fh = S.faces(p); if (!fh.length) continue;
     const m = meshes.get(p.id); if (!m?.visible) continue; m.updateMatrixWorld();
     const lr = ray.ray.clone().applyMatrix4(m.matrixWorld.clone().invert());
     for (const F of fh) {
@@ -471,49 +681,22 @@ function solidPick(h, ex) {
   if (!h || f.dist <= h.dist + 0.03 || (h.id === f.id && f.dist - h.dist < 0.3)) return f;
   return h;
 }
-// Where a part dropped at hit h should go: the nearest real hole on the face under the cursor. With nothing under the
-// cursor, a hole within a short reach on screen pulls it in, so dragging near a channel is enough.
-function holeSnap(h, e, ex) {
-  if (h && !h.F) return h;
-  if (!h && e) {
-    const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, cp = cam.position, w = new V();
-    let best = null, bd = Infinity;
-    for (const p of parts) {
-      if (p.hidden || ex?.has(p.id) || p.id === TMP) continue;
-      const fh = faceHoles(p); if (!fh.length) continue;
-      const m = meshes.get(p.id); if (!m?.visible) continue; m.updateMatrixWorld();
-      // reach: an inch (two hole spacings) on screen at this part’s distance, at least 30 px, at most 140 px
-      const c0 = new V().setFromMatrixPosition(m.matrixWorld), right = new V(1, 0, 0).applyQuaternion(cam.quaternion);
-      const a0 = c0.clone().project(cam), a1 = c0.clone().addScaledVector(right, 1).project(cam), ppi = Math.hypot((a1.x - a0.x) / 2 * r.width, (a1.y - a0.y) / 2 * r.height);
-      const reach = Math.min(140, Math.max(30, ppi));
-      for (const F of fh) {
-        const nw = F.n.clone().transformDirection(m.matrixWorld);
-        for (const lp of F.holes) {
-          w.copy(lp).applyMatrix4(m.matrixWorld); if (nw.dot(w.clone().sub(cp)) >= 0) break;   // face looks away from the camera
-          const sc = w.clone().project(cam), d = Math.hypot((sc.x + 1) / 2 * r.width - mx, (1 - sc.y) / 2 * r.height - my);
-          if (d < Math.min(bd, reach) && sc.z < 1) { bd = d; best = { id: p.id, point: w.clone(), n: nw, mesh: m, F, lp: lp.clone(), magnet: true }; }
-        }
-      }
-    }
-    return best;
-  }
-  return h;
+function pickEx(e, ex) {
+  setRay(e);
+  const h = ray.intersectObjects([...meshes.values()].filter(m => m.visible && !ex.has(m.userData.id) && partById(m.userData.id)?.kind !== 'string'), false)[0];
+  return solidPick(h ? { id: h.object.userData.id, point: h.point.clone(), n: h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize(), mesh: h.object, dist: h.distance } : null, ex);
 }
-// the hole a point on face F snaps to (local coordinates)
-const nearestHole = (F, lp) => { let b = null, bd = Infinity; for (const v of F.holes) { const d = v.distanceToSquared(lp); if (d < bd) { bd = d; b = v; } } return b; };
 // rings on the holes near the target, the target one bright
 const holeG = new THREE.Group(); holeG.renderOrder = 25; scene.add(holeG);
 const ringGeo = new THREE.RingGeometry(0.1, 0.15, 24), ringGeo2 = new THREE.RingGeometry(0.17, 0.26, 32);
 const ringMat = new THREE.MeshBasicMaterial({ color: 0x9fc4ff, transparent: true, opacity: 0.55, depthTest: false, side: THREE.DoubleSide });
-const ringMat2 = new THREE.MeshBasicMaterial({ color: 0x3fd17a, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide });
-function showHoles(h, target) {
-  holeG.clear(); if (!h?.F || !target) return;
-  const m = meshes.get(h.id); if (!m) return;
-  const nw = h.F.n.clone().transformDirection(m.matrixWorld), q = new THREE.Quaternion().setFromUnitVectors(new V(0, 0, 1), nw);
-  for (const v of h.F.holes) {
-    const d = v.distanceTo(target); if (d > 2.6) continue;
-    const ring = new THREE.Mesh(d < 1e-3 ? ringGeo2 : ringGeo, d < 1e-3 ? ringMat2 : ringMat); ring.renderOrder = 25;
-    ring.position.copy(v).applyMatrix4(m.matrixWorld).addScaledVector(nw, 0.015); ring.quaternion.copy(q); holeG.add(ring);
+const ringMat2 = new THREE.MeshBasicMaterial({ color: 0x3fd17a, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide }), ringMat3 = ringMat2.clone(); ringMat3.color.setHex(0xe5484d);
+function showHoles(T, F, target, bad) {
+  holeG.clear(); const nw = F.n.clone().transformDirection(T.M), q = new THREE.Quaternion().setFromUnitVectors(new V(0, 0, 1), nw);
+  for (const v of F.holes) {
+    const d = v.distanceTo(target); if (d > 2.6) continue; const on = d < 1e-3;
+    const ring = new THREE.Mesh(on ? ringGeo2 : ringGeo, on ? bad ? ringMat3 : ringMat2 : ringMat); ring.renderOrder = 25;
+    ring.position.copy(v).applyMatrix4(T.M).addScaledVector(nw, 0.015); ring.quaternion.copy(q); holeG.add(ring);
   }
 }
 function groundPoint(e) {
@@ -531,14 +714,15 @@ canvas.addEventListener('pointerup', e => {
 });
 let hovReq = false;
 canvas.addEventListener('pointermove', e => {
-  if (!e.buttons) { if (place) placeMove(e); else if (tool === 'bolt' || tool === 'pivot') boltMove(e); else if (sketch) { sketch.cur = sketchUV(e); drawSketch(); } else if (stringing?.pts.length) { const h = pick(e), a = h && stringAnchor(h); stringDraw(a ? anchorWorld(a) : null); } }
+  if (hold) return;
+  if (!e.buttons) { if (tool === 'bolt' || tool === 'pivot') boltMove(e); else if (sketch) { sketch.cur = sketchUV(e); drawSketch(); } else if (stringing?.pts.length) { const h = pick(e), a = h && stringAnchor(h); stringDraw(a ? anchorWorld(a) : null); } }
   if (hovReq || drag || e.buttons) return; hovReq = true;
-  requestAnimationFrame(() => { hovReq = false; const h = pick(e); const id = h ? h.id : null; if (id !== hover) { hover = id; paint(); canvas.style.cursor = id ? 'pointer' : ''; } });
+  requestAnimationFrame(() => { hovReq = false; const h = pick(e); const id = h ? h.id : null; if (id !== hover) { hover = id; paint(); canvas.style.cursor = !id ? '' : ['select', 'move', 'rotate'].includes(tool) && mode === 'build' ? 'grab' : 'pointer'; } });
 });
 canvas.addEventListener('pointerleave', () => { if (hover) { hover = null; paint(); } });
 function click(e, h) {
   if (buildStep >= 0) return;
-  if (place) return placeCommit(e.shiftKey);
+  if (hold) { hold.lastE = e; stepHold(); return dropHold(e.shiftKey); }
   if (tool === 'bolt' || tool === 'pivot') return boltClick(h);
   if (tool === 'sketch') return sketchClick(h, e);
   if (tool === 'string') return stringClick(h);
@@ -553,10 +737,8 @@ function click(e, h) {
     return;
   }
   if (tool === 'mate') {
-    if (!h) { mate = null; return hint(); }
-    if (!mate) { mate = h; if (!sel.includes(h.id)) select([h.id]); return hint(); }
-    if (h.id === mate.id) return;
-    doMate(mate, h); mate = null; return hint();
+    if (!h || !movable(h.id)) return toast('Click a hole on the part you want to move');
+    if (!sel.includes(h.id)) select([h.id]); pickUp(h, { sticky: true, e }); return hint('Now click the hole it goes to. Esc puts it back.');
   }
   if (!h) { if (!e.shiftKey) select([]); return; }
   const add = e.shiftKey || e.ctrlKey || e.metaKey, hp = partById(h.id);
@@ -567,26 +749,6 @@ function click(e, h) {
     sel = all ? sel.filter(id => !ids.includes(id)) : [...new Set([...sel, ...ids])]; return select(sel);
   }
   select([h.id], add);
-}
-
-/* ---------- joint (mate) ---------- */
-function doMate(a, b) {
-  const ids = sel.includes(a.id) ? [...sel] : [a.id], piv = a.point.clone(), nb = b.n.clone();
-  const q1 = new THREE.Quaternion().setFromUnitVectors(a.n, nb.clone().negate());
-  const ma = meshes.get(a.id), mb = meshes.get(b.id);
-  const inPlane = qq => { for (const v of [new V(1, 0, 0), new V(0, 1, 0), new V(0, 0, 1)]) { const w = v.applyQuaternion(qq); if (Math.abs(w.dot(nb)) < 0.7) return w.sub(nb.clone().multiplyScalar(w.dot(nb))).normalize(); } return new V(1, 0, 0); };
-  const wa = inPlane(q1.clone().multiply(ma.quaternion)), wb = inPlane(mb.quaternion);
-  const ang = Math.atan2(new V().crossVectors(wa, wb).dot(nb), wa.dot(wb));
-  const Q = new THREE.Quaternion().setFromAxisAngle(nb, ang - Math.round(ang / (Math.PI / 2)) * (Math.PI / 2)).multiply(q1);
-  const t = b.point.clone().sub(piv);
-  const oA = ma.position.clone().sub(piv).applyQuaternion(Q).add(piv).add(t);
-  const qbi = mb.quaternion.clone().invert(), dl = oA.clone().sub(mb.position).applyQuaternion(qbi), nl = nb.clone().applyQuaternion(qbi);
-  const k = [0, 1, 2].reduce((m, i) => Math.abs(nl.getComponent(i)) > Math.abs(nl.getComponent(m)) ? i : m, 0);
-  const corr = new V(); for (let i = 0; i < 3; i++) if (i !== k) corr.setComponent(i, Math.round(dl.getComponent(i) / P.PITCH) * P.PITCH - dl.getComponent(i));
-  corr.applyQuaternion(mb.quaternion);
-  act(() => { for (const id of ids) { const p = partById(id), m = meshes.get(id); p.pos = m.position.clone().sub(piv).applyQuaternion(Q).add(piv).add(t).add(corr).toArray().map(r4); p.quat = Q.clone().multiply(m.quaternion).toArray(); } });
-  toast(`Joined ${partById(a.id).name} to ${partById(b.id).name}`);
-  afterDrop(ids, `Joined ${partById(a.id).name} to ${partById(b.id).name}. `);
 }
 
 /* ---------- measure ---------- */
@@ -617,134 +779,17 @@ function inPlaneAxis(q, n) {
   return new V(1, 0, 0);
 }
 // Snap a world point on a part's face to that part's hole lattice (or the world grid on the floor).
-// Parts that mount through a hole: their local x axis is the shaft line. Dropped on a face they stand on it,
-// centred on the nearest hole, axis through the hole. T lays them down the old way.
-const AXIAL = new Set(['gear', 'sprocket', 'wheel', 'pulley', 'motor', 'shaft', 'standoff', 'spacer', 'collar']);
-const ROUND = new Set(['gear', 'sprocket', 'wheel', 'pulley', 'spacer', 'collar', 'standoff', 'shaft', 'motor']);
-const X2Y = new THREE.Quaternion().setFromAxisAngle(new V(0, 0, 1), Math.PI / 2);
-function axialLift(kind, bbQ, n) {
-  if (kind === 'motor') return 0;          // output face on the plate, shaft socket in the hole
-  if (kind === 'shaft') return -0.5;       // passes through the plate
-  return bbQ;
-}
-// Dropped onto something round (a shaft, gear, wheel, motor...), an axial part goes onto the same axis: lined up with it,
-// slid along it to the cursor, then on to the nearest spot where it runs into nothing. yaw turns it about the axis.
-function axisPose(kind, bb, h, point, yaw, skip) {
-  const hp = h && partById(h.id); if (!hp || !ROUND.has(hp.kind) || !AXIAL.has(kind) || hp.id === TMP) return null;
-  const m = meshes.get(h.id); m.updateMatrixWorld();
-  const A = new V(1, 0, 0).transformDirection(m.matrixWorld), O = new V().setFromMatrixPosition(m.matrixWorld);
-  const t0 = Math.round(point.clone().sub(O).dot(A) * 8) / 8;
-  const onLine = q => { if (q.kind !== 'shaft') return false; const qm = meshes.get(q.id); qm.updateMatrixWorld(); const a = new V(1, 0, 0).transformDirection(qm.matrixWorld), o = new V().setFromMatrixPosition(qm.matrixWorld).sub(O); return Math.abs(a.dot(A)) > 0.999 && o.clone().addScaledVector(A, -o.dot(A)).length() < 0.05; };
-  const obs = [];
-  for (const q of parts) {
-    if (skip.has(q.id) || q.id === TMP || q.kind === 'string' || P.isHardware(q.kind) || q.hidden) continue;
-    if (onLine(q) || ((hp.kind === 'shaft' || kind === 'shaft') && q.id === hp.id)) continue;
-    const qm = meshes.get(q.id); if (!qm) continue; if (!qm.geometry.boundingBox) qm.geometry.computeBoundingBox(); qm.updateMatrixWorld();
-    obs.push(obbFrom(qm.geometry.boundingBox, qm.matrixWorld, 0.02));
-  }
-  const quat = sg => { const a = A.clone().multiplyScalar(sg); return new THREE.Quaternion().setFromAxisAngle(a, (yaw || 0) * Math.PI / 2).multiply(new THREE.Quaternion().setFromUnitVectors(new V(1, 0, 0), a)); };
-  for (let i = 0; i <= 48; i++) {
-    const k = i % 2 ? (i + 1) / 2 : -i / 2;
-    for (const sg of [1, -1]) {
-      const pos = O.clone().addScaledVector(A, t0 + k / 8), Q = quat(sg), M = new THREE.Matrix4().compose(pos, Q, new V(1, 1, 1));
-      const ob = obbFrom(bb, M, 0.02);
-      if (!obs.some(o => o.intersectsOBB(ob))) return { pos, quat: Q, on: hp, slid: k !== 0 };
-      if (kind === 'wheel' || kind === 'gear' || kind === 'sprocket' || kind === 'pulley' || kind === 'spacer' || kind === 'collar') break;   // symmetric: flipping changes nothing
-    }
-  }
-  return { pos: O.clone().addScaledVector(A, t0), quat: quat(1), on: hp, blocked: true };
-}
-const obbFrom = (bb, M, shrink = 0) => new OBB(bb.getCenter(new V()), bb.getSize(new V()).multiplyScalar(0.5).subScalar(shrink).max(new V(0.005, 0.005, 0.005))).applyMatrix4(M);
 function latticeSnap(h, point) {
   const st = +$('#snapT').value;
   if (!h) { const s = st || 0.5; return new V(Math.round(point.x / s) * s, 0, Math.round(point.z / s) * s); }
   const p = partById(h.id), m = meshes.get(h.id), inv = m.matrixWorld.clone().invert();
   const lp = point.clone().applyMatrix4(inv), ln = h.n.clone().transformDirection(inv);
-  if (ROUND.has(p.kind)) { lp.y = 0; lp.z = 0; return lp.applyMatrix4(m.matrixWorld); }   // onto the shaft line
-  if (h.F && st) { const v = nearestHole(h.F, lp); if (v) { h.hole = v; const o = v.clone(); o[h.F.pl.axis] = lp[h.F.pl.axis]; return o.applyMatrix4(m.matrixWorld); } }
+  if (h.F && st) { const v = S.nearestHole(h.F, lp); if (v) { const o = v.clone(); o[h.F.pl.axis] = lp[h.F.pl.axis]; return o.applyMatrix4(m.matrixWorld); } }
   const k = [0, 1, 2].reduce((a, i) => Math.abs(ln.getComponent(i)) > Math.abs(ln.getComponent(a)) ? i : a, 0);
   if (!st) return point.clone();
   const o = P.latticeOffset(p.kind), offs = [o.x, o.y, o.z];
   for (let i = 0; i < 3; i++) if (i !== k) lp.setComponent(i, Math.round((lp.getComponent(i) - offs[i]) / P.PITCH) * P.PITCH + offs[i]);
   return lp.applyMatrix4(m.matrixWorld);
-}
-
-/* ---------- place mode: part follows the cursor ---------- */
-let place = null;
-function startPlace(i) {
-  cancelModes();
-  $('#empty').hidden = true;   // get the welcome card out of the way while placing
-  const L = P.LIB[i];
-  if (L.kind === 'plastic') { setTool('sketch'); return; }
-  place = { p: { kind: L.kind, params: structuredClone(L.params) }, name: L.name, yaw: 0, tilt: 0, pose: null };
-  place.ghost = ghostOf(place.p); place.ghost.visible = false; scene.add(place.ghost);
-  hint(`Placing ${L.name}: the ghost shows where it lands and the green screws what bolts. Click to drop. R turns it, T stands it up, Tab picks another fit, [ ] change length, Alt places it exactly, Esc stops.`);
-}
-function rebuildGhost() { if (!place) return; scene.remove(place.ghost); place.ghost.material.dispose(); place.ghost = ghostOf(place.p); scene.add(place.ghost); if (place.tmp) { sync(); place.key = null; } placeMove(place.lastE); }
-function placePose(h, e) {
-  const n = h ? h.n.clone() : new V(0, 1, 0), point = h ? h.point.clone() : groundPoint(e);
-  if (!point) return null;
-  place.axis = null;
-  if (h && !place.comp) {
-    place.ghost.geometry.computeBoundingBox();
-    const ap = axisPose(place.p.kind, place.ghost.geometry.boundingBox, h, point, place.yaw, new Set([TMP]));
-    if (ap) { place.axis = ap; return { pos: ap.pos, quat: ap.quat }; }
-  }
-  const axial = h && !place.comp && AXIAL.has(place.p.kind) && place.tilt % 2 === 0;
-  const base = axial ? X2Y.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), place.yaw * Math.PI / 2))
-    : new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), place.yaw * Math.PI / 2)
-    .multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), place.tilt * Math.PI / 2))
-    .multiply(place.comp ? new THREE.Quaternion() : new THREE.Quaternion(...P.defaultQuat(place.p.kind)));
-  let Q = new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), n).multiply(base);
-  if (h) {
-    const wa = inPlaneAxis(Q, n), wb = inPlaneAxis(meshes.get(h.id).quaternion, n);
-    const ang = Math.atan2(new V().crossVectors(wa, wb).dot(n), wa.dot(wb));
-    Q = new THREE.Quaternion().setFromAxisAngle(n, ang - Math.round(ang / (Math.PI / 2)) * (Math.PI / 2)).multiply(Q);
-  }
-  let bb, lift = Infinity;
-  if (place.comp) bb = place.bb; else { place.ghost.geometry.computeBoundingBox(); bb = place.ghost.geometry.boundingBox; }
-  for (let c = 0; c < 8; c++) lift = Math.min(lift, new V(c & 1 ? bb.max.x : bb.min.x, c & 2 ? bb.max.y : bb.min.y, c & 4 ? bb.max.z : bb.min.z).applyQuaternion(Q).dot(n));
-  lift = -lift;
-  if (axial) lift = axialLift(place.p.kind, lift, n);
-  return { pos: latticeSnap(h, point).add(n.multiplyScalar(lift)), quat: Q };
-}
-// While placing, an invisible stand-in part (TMP) sits in the model so the snap and the bolts are worked out exactly as
-// they will be on the click. The see-through ghost shows where it lands.
-function placeMove(e) {
-  if (!e) return;
-  place.lastE = e;
-  const h = altHeld ? pick(e) : holeSnap(pick(e), e, new Set([TMP])), pose = placePose(h, e); place.pose = pose; place.hitPt = h?.point || null; place.hole = h?.hole && !place.axis ? { h, v: h.hole } : null;
-  if (!pose) { place.ghost.visible = false; clearPreview(); return; }
-  place.ghost.visible = true;
-  if (place.comp) { place.ghost.position.copy(pose.pos); place.ghost.quaternion.copy(pose.quat); return; }
-  if (!place.tmp) { place.tmp = { id: TMP, kind: place.p.kind, params: place.p.params, pos: [0, 0, 0], quat: [0, 0, 0, 1], name: place.name }; parts.push(place.tmp); sync(); }
-  place.tmp.pos = pose.pos.toArray(); place.tmp.quat = pose.quat.toArray(); syncParts([place.tmp]);
-  dropPreview(place, [TMP], e);
-  showHoles(place.hole?.h, place.hole?.v);
-  place.ghost.position.fromArray(place.tmp.pos); place.ghost.quaternion.fromArray(place.tmp.quat);
-  place.ghost.material.emissive.setHex(place.cur?.bad ? 0xe5484d : 0x4c8dff);
-}
-function dropTmp() {
-  if (place?.tmp) { parts = parts.filter(p => p.id !== TMP); place.tmp = null; place.key = null; sync(); }
-  clearPreview();
-}
-function placeCommit(keep) {
-  if (!place?.pose) return;
-  if (place.comp) return insertCommit(keep);
-  const t = place.tmp, nest = place.cur?.nest;
-  const pos = t ? [...t.pos] : place.pose.pos.toArray(), quat = t ? [...t.quat] : place.pose.quat.toArray();
-  dropTmp();
-  const p = { id: uid(), kind: place.p.kind, params: structuredClone(place.p.params), pos: pos.map(r4), quat, name: uniqueName(place.name), mass: null, ...(nest ? { nest: 1 } : {}) };
-  act(() => parts.push(p));
-  if (!keep) { cancelModes(); select([p.id]); }
-  afterDrop([p.id], '', { noSeat: true });
-}
-function placeLength(d) {
-  const pr = place.p.params;
-  if ('holes' in pr && !P.KINDS[place.p.kind].fixed) pr.holes = Math.max(1, Math.min(70, pr.holes + d));
-  else if ('len' in pr && place.p.kind !== 'screw' && place.p.kind !== 'spacer') pr.len = Math.max(0.5, Math.min(24, pr.len + d * 0.5));
-  else return;
-  rebuildGhost(); toast(`${P.label(place.p)}: ${P.sizeText(place.p)}`);
 }
 
 /* ---------- bolt tool ---------- */
@@ -928,58 +973,9 @@ function seatSel(ids) {
   applyOpt(base, o); sync(); seatFlip = !!o.flip; seatNest = !!o.nest; return o.d;
 }
 
-/* ---------- drop preview: while placing or dragging, show where the part will land and what gets bolted ---------- */
+/* ---------- drop preview: green screws show what gets bolted ---------- */
 const prevG = new THREE.Group(); scene.add(prevG);
 function clearPreview() { for (const c of [...prevG.children]) { prevG.remove(c); c.traverse(o => o.material?.dispose()); } holeG.clear(); $('#snapchip').hidden = true; }
-// st: the place or grab state. ids: parts that move (already sitting at the raw spot under the cursor). e: the pointer event.
-function dropPreview(st, ids, e) {
-  const set = new Set(ids), group = parts.filter(p => set.has(p.id));
-  const base = group.map(p => [p, [...p.pos], [...p.quat]]);
-  const free = altHeld || !$('#autoS').checked || !!st.axis;
-  const key = free + '|' + base.map(([, a, b]) => a.map(v => (+v).toFixed(3)) + b.map(v => (+v).toFixed(3))).join(';');
-  if (key !== st.key) {
-    st.key = key; st.opt = 0; st.bkey = null;
-    const r = free ? { overlapping: false, opts: [] } : seatOptions(ids);
-    st.opts = r.opts; st.bad = r.overlapping && !r.opts.length;
-    if (!r.overlapping && !st.opts.some(o => o.d < 1e-3)) st.opts.push({ asis: true, d: 0, T: new V() });
-    if (st.bad) st.opts = [{ asis: true, d: 0, T: new V(), bad: true }];
-    // prefer fits that stay under the cursor: dropped into a trough, it nests there rather than hopping outside
-    if (st.hitPt && st.opts.length > 1) {
-      for (const o of st.opts) {
-        applyOpt(base, o); const bb = new THREE.Box3(); for (const p of group) { const m = meshes.get(p.id); if (m) bb.expandByObject(m); }
-        o.rank = (o.score ?? o.d) + (bb.expandByScalar(0.15).containsPoint(st.hitPt) ? 0 : 1);
-      }
-      st.opts.sort((x, y) => x.rank - y.rank);
-    }
-  }
-  const o = st.opts[st.opt % st.opts.length]; st.cur = o;
-  applyOpt(base, o);
-  // what bolts in, as green ghost screws
-  const bkey = st.key + '#' + (st.opt % st.opts.length);
-  if (bkey !== st.bkey) {
-    st.bkey = bkey; clearPreview();
-    st.bolts = $('#autoB').checked && !free && !o.bad ? findBolts(set) : { added: [], screws: 0, pivots: 0 };
-    for (const q of st.bolts.added) if (q.kind === 'screw') { const g = ghostOf(q, 0x3fb86b); g.position.fromArray(q.pos); g.quaternion.fromArray(q.quat); prevG.add(g); }
-  }
-  // the label by the cursor
-  const b = st.bolts, n = st.opts.length, on = o.on?.name || '';
-  const bolt = b.screws ? `${b.screws} screw${b.screws > 1 ? 's' : ''}` : b.pivots ? '1 pivot (one hole lines up)' : '';
-  let txt, cls = '';
-  if (st.axis) { txt = st.axis.blocked ? `On ${esc(st.axis.on.name)}, but it runs into something here` : `On ${esc(st.axis.on.name)}${st.axis.slid ? ', slid clear of what’s in the way' : ''}`; cls = st.axis.blocked ? 'bad' : ''; }
-  else if (free) txt = 'Exact placement (Alt): no snap, no bolts';
-  else if (o.bad) { txt = 'Passes through another part. R turns it, Alt drops it anyway'; cls = 'bad'; }
-  else if (o.asis && st.hole) { const on2 = partById(st.hole.h.id)?.name || ''; txt = `${AXIAL.has(group[0]?.kind) ? 'In a hole of' : 'Holes lined up on'} ${esc(on2)}${bolt ? ' · ' + bolt : ''}`; }
-  else if (o.asis) txt = bolt ? `Touching · ${bolt}` : n > 1 ? 'Placed as it is' : '';
-  else txt = `${o.nest ? 'Nests inside' : o.flip ? 'Turned over, flush on' : 'Flush on'} ${on}${bolt ? ' · ' + bolt : ' · no holes line up'}`;
-  if (st.axis) txt += '<small>R turns it on the axis</small>';
-  else if (n > 1 && !free) txt += `<small>Tab: other fits (${st.opt % n + 1} of ${n})</small>`;
-  const chip = $('#snapchip');
-  if (!txt || !e) { chip.hidden = true; return; }
-  const r = vp.getBoundingClientRect();
-  chip.innerHTML = txt; chip.className = 'snapchip ' + cls; chip.hidden = false;
-  chip.style.left = Math.min(r.width - 260, e.clientX - r.left + 18) + 'px'; chip.style.top = Math.min(r.height - 60, e.clientY - r.top + 18) + 'px';
-}
-
 /* ---------- auto-bolt: find overlapping metal and bolt shared holes ---------- */
 function autoBolt() {
   const sp = sel.length ? Math.max(0, seatSel(sel)) : 0;
@@ -991,8 +987,7 @@ function autoBolt() {
 }
 const boltMsg = r => [r.screws ? `${r.screws} screw${r.screws > 1 ? 's' : ''}` : '', r.pivots ? `${r.pivots} pivot${r.pivots > 1 ? 's' : ''} (one shared hole)` : ''].filter(Boolean).join(' and ') + ' added';
 // Bolt parts right after they are dropped, joined or moved, if Auto-bolt is on. Same undo step as the move.
-let altHeld = false;
-const rePreview = () => { if (place?.lastE) placeMove(place.lastE); else if (grab && !grab.pend && grab.lastE) grabMove(grab.lastE); };
+const rePreview = () => { if (hold?.lastE) { hold.key = ''; stepHold(); } };
 addEventListener('keydown', e => { if (e.key === 'Alt' && !altHeld) { altHeld = true; e.preventDefault(); rePreview(); } }, true);
 addEventListener('keyup', e => { if (e.key === 'Alt') { altHeld = false; rePreview(); } }, true);
 addEventListener('blur', () => { altHeld = false; });
@@ -1140,7 +1135,7 @@ $('#qk').addEventListener('keydown', e => {
 $('#qlist').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $('#quick').hidden = true; startPlace(+b.dataset.i); } });
 
 function cancelModes() {
-  if (place) { dropTmp(); scene.remove(place.ghost); place.ghost.traverse(o => o.material?.dispose()); place = null; }
+  if (hold) cancelHold();
   if (boltPrev) { scene.remove(boltPrev); boltPrev = null; }
   if (sketch) { scene.remove(sketch.g); sketch = null; $('#mlabel').hidden = true; }
   stringCancel();
@@ -1155,24 +1150,20 @@ function changeLength(d) {
 
 /* ---------- edit commands ---------- */
 function uniqueName(base) { let n = 1; const names = new Set(parts.map(p => p.name)); while (names.has(`${base} ${n}`)) n++; return `${base} ${n}`; }
-function addPart(i, at) {
-  const L = P.LIB[i];
-  const p = { id: uid(), kind: L.kind, params: structuredClone(L.params), pos: [0, 0, 0], quat: P.defaultQuat(L.kind), name: uniqueName(L.name), mass: null };
-  const m = P.makeMesh(p); m.quaternion.fromArray(p.quat); m.updateMatrixWorld(); const bb = new THREE.Box3().setFromObject(m); m.material.dispose();
-  const st = +$('#snapT').value || 0.5, sn = v => Math.round(v / st) * st;
-  const x = at ? at.x : orbit.target.x, z = at ? at.z : orbit.target.z, y = at ? at.y : 0;
-  p.pos = [sn(x), r4(y - bb.min.y), sn(z)];
-  act(() => parts.push(p)); select([p.id]); setTool('move'); afterDrop([p.id]);
-}
+// Copy: the copies come out in your hand, ready to put down.
 function duplicate() {
-  if (!sel.length) return;
-  const n = sel.map(id => ({ ...structuredClone(partById(id)), id: uid() })), gmap = new Map(), ng = [];
-  n.forEach(p => {
-    if (p.g) { if (!gmap.has(p.g)) { const G = groupOf(p.g); const c = { ...G, id: uid(), name: groupName(G.name.replace(/ \d+$/, '')) }; gmap.set(p.g, c.id); ng.push(c); } p.g = gmap.get(p.g); }
-    else p.name = uniqueName(p.name.replace(/ \d+$/, ''));
-    p.pos[0] = r4(p.pos[0] + 1);
-  });
-  act(() => { parts.push(...n); groups.push(...ng); }); select(n.map(p => p.id)); setTool('move'); toast(`Duplicated ${n.length} part${n.length > 1 ? 's' : ''}`);
+  const src = sel.filter(movable); if (!src.length) return;
+  const ids = [...new Set([...src, ...hardwareOf(src).carry])], map = new Map(ids.map(id => [id, uid()])), gmap = new Map(), ng = [], names = parts.length;
+  const n = ids.map(id => { const p = { ...structuredClone(partById(id)), id: map.get(id) }; if (p.link) p.link = map.get(p.link) || p.link; return p; });
+  for (const p of n) {
+    if (p.g) { if (!gmap.has(p.g)) { const G = groupOf(p.g), c = { ...G, id: uid(), name: groupName(G.name.replace(/ \d+$/, '')) }; gmap.set(p.g, c.id); ng.push(c); } p.g = gmap.get(p.g); }
+    else { p.name = uniqueName(p.name.replace(/ \d+$/, '')); }
+    parts.push(p);   // so the next name comes out different
+  }
+  parts.length = names;
+  const main = map.get(mainSel()); n.sort((a, b) => (b.id === main) - (a.id === main));
+  const at = S.attachment(partById(mainSel()), S.world(parts, new Set(ids)));   // held by the hole the original is bolted at
+  takeNew(n, { grip: at?.grip || null, name: n.length > 1 ? `Copy of ${src.length} parts` : n[0].name, base: src.map(id => map.get(id)), newGroups: ng, again: () => { select(src); duplicate(); } });
 }
 function del() {
   if (!sel.length) return; const ids = new Set(sel); parts.forEach(p => { if (p.link && ids.has(p.link)) ids.add(p.id); }); const k = ids.size;
@@ -1187,7 +1178,8 @@ function mirror() {
   if (!sel.length) return;
   const n = sel.filter(id => partById(id).kind !== 'string').map(id => P.mirrorPart(partById(id), uid()));
   n.forEach(p => { delete p.g; delete p.sid; });
-  act(() => parts.push(...n)); select(n.map(p => p.id)); toast('Mirrored across the centre line (x = 0)');
+  pushUndo(); parts.push(...n); sync(); const b = $('#autoB').checked ? findBolts(new Set(n.map(p => p.id))) : { added: [] }; pushNamed(b.added); changed(); select(n.map(p => p.id));
+  toast(`Mirrored across the centre line${b.added.length ? ', ' + boltMsg(b) : ''}`);
 }
 function dropToFloor() {
   if (!sel.length) return; const b = new THREE.Box3(); sel.forEach(id => b.expandByObject(meshes.get(id)));
@@ -1199,17 +1191,21 @@ function arrayCopy(count, d) {
   act(() => parts.push(...n)); toast(`Added ${n.length} copies`);
 }
 function setHidden(ids, v) { act(() => ids.forEach(id => { partById(id).hidden = v; })); }
-function frame(all = false) {
+function frame(all = false, slow = false) {
   const b = new THREE.Box3();
   const ids = !all && sel.length ? sel : parts.filter(p => !p.hidden).map(p => p.id);
   ids.forEach(id => { const m = meshes.get(id); if (m) b.expandByObject(m); });
-  if (b.isEmpty()) b.set(new V(-12, 0, -12), new V(12, 12, 12));
+  if (b.isEmpty()) b.set(new V(-6, 0, -5), new V(6, 2, 5));
   const c = b.getCenter(new V()), r = Math.max(4, b.getSize(new V()).length() / 2);
   const dir = cam.position.clone().sub(orbit.target).normalize();
-  orbit.target.copy(c); cam.position.copy(c).add(dir.multiplyScalar(r / Math.sin(THREE.MathUtils.degToRad(persp.fov / 2)) * 1.05));
-  if (cam === ortho) { ortho.zoom = 1; fitOrtho(); }
-  orbit.update();
+  const to = c.clone().add(dir.multiplyScalar(r / Math.sin(THREE.MathUtils.degToRad(persp.fov / 2)) * 1.05)), end = () => { if (cam === ortho) { ortho.zoom = 1; fitOrtho(); } orbit.update(); };
+  if (!slow || matchMedia('(prefers-reduced-motion: reduce)').matches) { orbit.target.copy(c); cam.position.copy(to); return end(); }
+  const p0 = cam.position.clone(), t0 = orbit.target.clone(), s0 = performance.now(), me = frame.run = {};
+  const step = () => { if (frame.run !== me || press || orbiting) return; const u = Math.min(1, (performance.now() - s0) / 350), k = u * u * (3 - 2 * u); cam.position.lerpVectors(p0, to, k); orbit.target.lerpVectors(t0, c, k); end(); if (u < 1) requestAnimationFrame(step); };
+  step();
 }
+let orbiting = false; orbit.addEventListener('start', () => { orbiting = true; }); orbit.addEventListener('end', () => { orbiting = false; });
+const glide = () => frame(true, true);
 function view(name) {
   const d = { top: [0, 1, 0.0001], front: [0, 0, 1], right: [1, 0, 0], iso: [1, 0.8, 1.15] }[name];
   const dist = cam.position.distanceTo(orbit.target);
@@ -1664,15 +1660,16 @@ const libOpen = new Set(), libClosed = new Set();
 $('#lib').addEventListener('toggle', e => { const c = e.target.dataset?.cat; if (!c || $('#libq').value) return; if (e.target.open) { libOpen.add(c); libClosed.delete(c); } else { libClosed.add(c); libOpen.delete(c); } }, true);
 $('#libq').oninput = renderLib;
 $('#lib').addEventListener('click', e => { if (e.target.closest('[data-cmd2]')) return CMDS[e.target.closest('[data-cmd2]').dataset.cmd2](); const b = e.target.closest('.li'); if (b?.dataset.d) { startInsert(b.dataset.d); if (innerWidth <= 1000) $('#left').classList.remove('open'); return; } if (b) { startPlace(+b.dataset.i); if (innerWidth <= 1000) $('#left').classList.remove('open'); } });
-$('#lib').addEventListener('dragstart', e => { const b = e.target.closest('.li'); if (b) e.dataTransfer.setData('text/plain', b.dataset.d ? 'design:' + b.dataset.d : 'part:' + b.dataset.i); });
-vp.addEventListener('dragover', e => e.preventDefault());
-vp.addEventListener('drop', e => {
-  e.preventDefault(); const d = e.dataTransfer.getData('text/plain');
-  if (d.startsWith('design:')) { startInsert(d.slice(7)); if (place?.comp) { placeMove(e); placeCommit(false); } return; }
-  if (!d.startsWith('part:')) return;
-  const i = +d.slice(5); if (P.LIB[i].kind === 'plastic') return setTool('sketch');
-  const h = pick(e); const at = h ? h.point : groundPoint(e); addPart(i, at);
+// Drag out of the library: the part is in your hand as soon as it is over the workspace.
+$('#lib').addEventListener('dragstart', e => { const b = e.target.closest('.li'); if (!b) return; dragItem = b.dataset.d ? { d: b.dataset.d } : { i: +b.dataset.i }; e.dataTransfer.setData('text/plain', b.textContent.trim()); e.dataTransfer.setDragImage(new Image(), 0, 0); });
+$('#lib').addEventListener('dragend', () => { if (dragItem && hold) cancelHold(); dragItem = null; });
+addEventListener('pointermove', e => { if (dragItem && !e.buttons) dragItem = null; }, true);   // the drag ended somewhere it could not be seen
+vp.addEventListener('dragover', e => {
+  if (!dragItem) return; e.preventDefault();
+  if (!hold) { lastMove = null; dragItem.d ? startInsert(dragItem.d) : startPlace(dragItem.i); if (!hold) { dragItem = null; return; } }
+  moveHold(e);
 });
+vp.addEventListener('drop', e => { if (!dragItem) return; e.preventDefault(); dragItem = null; if (hold) { hold.lastE = e; stepHold(); dropHold(); } });
 const thumbs = {};
 // One shared renderer works through a queue of library items, so batches added later just join the queue.
 const thumbQ = []; let thumbR = null;
@@ -1738,9 +1735,9 @@ function renderProps() {
     const its = items(), mp = its.length ? A.massProps(its) : null;
     el.innerHTML = `<h2>Design</h2><p class="sec">${parts.length} parts${mp ? ` · ${f1(mp.M)} kg (${f1(lb(mp.M))} lb)` : ''}</p>
       <h3>Shortcuts</h3>
-      ${[['Space', 'Find any part by name'], ['C / A / T', 'C-channel, angle, shaft'], ['N / K / D', 'Spacer, collar, standoff'], ['Y / O / U', 'Gear, omni wheel, motor'], ['Shift+S / Shift+T', 'Slide rail, slide truck'], ['B / V', 'Bolt / pivot bolt'], ['Shift+B', 'Auto-bolt overlaps'], ['S', 'String or rubber band'], ['[ / ]', 'Shorter / longer by a hole']].map(([k, d]) => `<div class="rowi"><span>${d}</span><kbd>${k}</kbd></div>`).join('')}
+      ${[['Space', 'Find any part by name'], ['C / A / X', 'C-channel, angle, shaft'], ['D / N / K', 'Standoff, spacer, collar'], ['Y / O / U', 'Gear, omni wheel, motor'], ['R / T', 'Turn, tip'], ['Arrows', 'Move one hole'], ['[ / ]', 'Shorter, longer by a hole'], ['B', 'Bolt'], ['Ctrl+D', 'Copy']].map(([k, d]) => `<div class="rowi"><span>${d}</span><kbd>${k}</kbd></div>`).join('')}
       <button class="btn" data-a="keys" style="margin-top:8px">All shortcuts (?)</button>
-      <p class="note">Mouse: left-drag orbits, right-drag or middle-drag pans, scroll zooms. On touch, one finger orbits and two fingers pan and zoom.</p>`;
+      <p class="note">Drag a part to move it, with whatever is attached to it. Drag empty space or right-drag to look around, middle-drag to pan, scroll to zoom.</p>`;
     return;
   }
   if (sel.length > 1) {
@@ -1846,7 +1843,8 @@ function renderStressPanel() {
     <p class="note">Every part's weight is multiplied by this. Wheels touching the ground hold the robot up.</p>
     <h3>Forces (${loads.length})</h3>
     ${loads.map(L => `<div class="load" data-id="${esc(L.id)}"><span>${pn(L.partId)}</span><input type="number" step="1" value="${L.N}" aria-label="Force in newtons" data-lf="N"><select data-lf="dir" aria-label="Direction">${DIRS.map(([v, t]) => `<option value="${v}"${L.dir.join(',') === v ? ' selected' : ''}>${t}</option>`).join('')}</select><button data-lf="del" aria-label="Remove force">×</button></div>`).join('') || '<p class="note">No extra forces yet.</p>'}
-    <p class="note">Forces are in newtons (10 N is about 1 kg hanging). Pick the Force tool (L) and click a part to add one.</p>
+    <p class="note">Forces are in newtons (10 N is about 1 kg hanging). </p>
+    <button class="btn" id="st-add">Add a force (L)</button>
     <div class="f"><label for="deform">Show bending</label><input id="deform" type="checkbox" checked style="width:20px;height:20px;min-height:0"></div>
     <div class="btns"><button class="btn pri" id="stressRun">Run stress analysis</button>${r ? '<button class="btn" id="stressClear">Clear results</button>' : ''}</div>
     ${r && !r.ok ? `<p class="note bad">${esc(r.msg)}</p>` : ''}
@@ -1875,6 +1873,7 @@ $('#an-stress').addEventListener('change', e => {
   if (e.target.dataset.lf === 'dir') act(() => L.dir = e.target.value.split(',').map(Number));
 });
 $('#an-stress').addEventListener('click', e => {
+  if (e.target.id === 'st-add') { setMode('build'); return setTool('load'); }
   const s = e.target.closest('[data-sel]'); if (s) { select([s.dataset.sel]); return; }
   const d = e.target.closest('[data-lf=del]'); if (d) { const id = d.closest('.load').dataset.id; act(() => loads = loads.filter(l => l.id !== id)); }
 });
@@ -2007,7 +2006,7 @@ function renderBuild() {
 /* ---------- status, toast, file ---------- */
 function status() {
   const its = items(), mp = its.length ? A.massProps(its) : null;
-  $('#status').innerHTML = `<span><b>${parts.length}</b> parts</span>${mp ? `<span><b>${f1(mp.M)}</b> kg</span>` : ''}<span>${sel.length ? `<b>${sel.length}</b> selected` : 'Nothing selected'}</span><span>Snap ${+$('#snapT').value ? $('#snapT').value + '"' : 'off'}</span><span>Units: inches</span>`;
+  $('#status').innerHTML = `<span><b>${parts.length}</b> parts</span>${mp ? `<span><b>${f1(mp.M)}</b> kg</span>` : ''}<span>${sel.length ? `<b>${sel.length}</b> selected` : 'Nothing selected'}</span><span>Units: inches</span>`;
 }
 let toastT;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2600); }
@@ -2048,7 +2047,7 @@ fileBtn.onclick = e => { e.stopPropagation(); fileMenu.hidden = !fileMenu.hidden
 fileMenu.addEventListener('click', closeFile); addEventListener('click', e => { if (!e.target.closest('.dd')) closeFile(); });
 addEventListener('keydown', e => { if (e.key === 'Escape') closeFile(); });
 try { $('#autoB').checked = localStorage.getItem('vexsim:autobolt') !== '0'; $('#autoS').checked = localStorage.getItem('vexsim:autosnap') !== '0'; } catch { }
-$('#autoS').onchange = e => { try { localStorage.setItem('vexsim:autosnap', e.target.checked ? '1' : '0'); } catch { } toast(e.target.checked ? 'Snap to fit on: dropped parts sit flush on what they overlap, holes lined up' : 'Snap to fit off'); };
+$('#autoS').onchange = e => { try { localStorage.setItem('vexsim:autosnap', e.target.checked ? '1' : '0'); } catch { } toast(e.target.checked ? 'Parts jump to holes and shafts' : 'Free placement: parts touch, but don’t snap to holes'); };
 $('#autoB').onchange = e => { try { localStorage.setItem('vexsim:autobolt', e.target.checked ? '1' : '0'); } catch { } toast(e.target.checked ? 'Auto-bolt on: overlapping holes bolt together, one shared hole makes a pivot' : 'Auto-bolt off'); };
 $$('#views button').forEach(b => b.onclick = () => {
   const v = b.dataset.view;
@@ -2108,17 +2107,11 @@ addEventListener('keydown', e => {
   if (mode === 'auton') return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   if (k === '\\' && !mod) { togglePanel('both'); return; }
-  if (grab && !grab.pend && !mod) {
-    if (k === 'escape') { cancelGrab(); return; }
-    if (k === 'tab') { e.preventDefault(); if (grab.opts?.length > 1) { grab.opt = (grab.opt + 1) % grab.opts.length; grabMove(grab.lastE); } return; }
-    if (k === 'r') { grab.yaw = ((grab.yaw || 0) + (e.shiftKey ? 3 : 1)) % 4; grabMove(grab.lastE); return; }
-  }
-  if (place && !mod) {
-    if (k === 'r') { place.yaw = (place.yaw + (e.shiftKey ? 3 : 1)) % 4; placeMove(place.lastE); return; }
-    if (k === 't') { place.tilt = (place.tilt + 1) % 4; placeMove(place.lastE); return; }
-    if (k === 'tab') { e.preventDefault(); if (place.opts?.length > 1) { place.opt = (place.opt + 1) % place.opts.length; placeMove(place.lastE); } return; }
-    if ((k === '[' || k === ']') && !place.comp) { placeLength((k === ']' ? 1 : -1) * (e.shiftKey ? 5 : 1)); return; }
-    if (k === 'escape') { cancelModes(); return; }
+  if (hold) {
+    if (k === 'escape' || (mod && k === 'z')) { e.preventDefault(); const t = tool; cancelModes(); if (t === 'mate') setTool('select'); return; }
+    if (!mod && ['r', 't', 'tab'].includes(k)) { e.preventDefault(); return holdKey(k, e.shiftKey); }
+    if (!mod && ['[', ']', '{', '}'].includes(k)) return holdLength((k === ']' || k === '}' ? 1 : -1) * (e.shiftKey ? 5 : 1));
+    if (press || mod || k.startsWith('arrow')) return;
   }
   if (stringing) {
     if (k === 'enter') { stringFinish(); return; }
@@ -2135,6 +2128,11 @@ addEventListener('keydown', e => {
   if (!mod && (k === '[' || k === ']' || k === '{' || k === '}')) { changeLength((k === ']' || k === '}' ? 1 : -1) * (e.shiftKey ? 5 : 1)); return; }
   if (!mod && k === 'b') { if (e.shiftKey) autoBolt(); else setTool('bolt'); return; }
   if (!mod && k === 'v') { setTool('pivot'); return; }
+  if (!mod && sel.length && mode === 'build' && tool === 'select') {
+    if (k === 'r') return spinSel('r', e.shiftKey);
+    if (k === 't' && !e.altKey && mainSel()) return spinSel('t', e.shiftKey);
+    if (k.startsWith('arrow')) { e.preventDefault(); return nudge(k, e.shiftKey && (k === 'arrowup' || k === 'arrowdown'), e.altKey); }
+  }
   if (!mod && !e.altKey) { const name = QUICK[(e.shiftKey ? 'Shift+' : '') + k]; if (name) { const i = P.LIB.findIndex(l => l.name === name); if (i >= 0) { startPlace(i); } return; } }
   if (!mod && e.key === '?') { openKeys(); return; }
   if (!mod && k === 'p') { setTool('sketch'); return; }
@@ -2145,7 +2143,7 @@ addEventListener('keydown', e => {
   else if (mod && k === 'a') { e.preventDefault(); select(parts.filter(p => !p.hidden).map(p => p.id)); }
   else if (mod && k === 's') { e.preventDefault(); saveFile(); }
   else if (mod) return;
-  else if (k === 'delete' || k === 'backspace' || k === 'x') del();
+  else if (k === 'delete' || k === 'backspace') del();
   else if (k === 'q') setTool('select');
   else if (k === 'w' || k === 'g') setTool('move');
   else if (k === 'e' || k === 'r') setTool('rotate');
@@ -2183,7 +2181,7 @@ function renderComp(el, G) {
     : '<p class="note">The part design it came from was deleted. These parts stay here.</p>'}
     ${colorHTML(ps)}
     <div class="btns"><button class="btn" data-a="dup">Duplicate</button><button class="btn" data-a="floor">Drop to floor</button><button class="btn" data-a="hide">Hide</button><button class="btn" data-ca="unlink">Unlink</button><button class="btn danger" data-a="del">Delete</button></div>
-    <p class="hint">Press W to move it as one piece. Click one of its parts again to pick just that part. Unlink turns it into plain parts.</p>`;
+    <p class="hint">Drag it to move it as one piece. Click one of its parts again to pick just that part. Unlink turns it into plain parts.</p>`;
 }
 function startInsert(did) {
   const d = PR.design(did), data = PR.read(did);
@@ -2191,14 +2189,14 @@ function startInsert(did) {
   if (did === curD) return toast('A design cannot go inside itself.');
   const src = (data?.parts || []).filter(p => P.KINDS[p.kind] && p.kind !== 'string');
   if (!src.length) return toast(`${d.name} is empty. Open it and add parts first.`);
-  cancelModes(); $('#empty').hidden = true;
-  const g = new THREE.Group(), box = new THREE.Box3();
-  for (const p of src) { const m = ghostOf({ ...p, params: { ...P.LIB.find(l => l.kind === p.kind)?.params, ...p.params } }); m.position.fromArray(p.pos); m.quaternion.fromArray(p.quat); m.updateMatrixWorld(); box.expandByObject(m); g.add(m); }
-  const c = box.getCenter(new V()), o = new V(Math.round(c.x * 2) / 2, box.min.y, Math.round(c.z * 2) / 2);
-  for (const m of g.children) m.position.sub(o);
-  g.visible = false; scene.add(g);
-  place = { comp: { did, data, o }, name: d.name, yaw: 0, tilt: 0, pose: null, ghost: g, bb: box.clone().translate(o.clone().negate()) };
-  hint(`Adding ${d.name}: click to drop it. R turns it, T tips it, Shift-click adds another, Esc stops. Holes that line up bolt together.`);
+  setTool('select'); if (sel.length) select([]);
+  const gid = uid(), box = new THREE.Box3(), add = instantiate(data, new THREE.Matrix4(), gid).filter(p => p.kind !== 'string' || p.params.anchors?.length);
+  const meshBox = p => new THREE.Box3().copy(S.bboxOf(p)).applyMatrix4(S.matOf(p)), str = p => p.kind === 'string';
+  for (const p of add) if (!str(p)) box.union(meshBox(p));
+  // hold it by a plate on its underside, the one with the most holes
+  const flat = p => { if (str(p)) return -1; const M = S.matOf(p); return Math.max(-1, ...S.faces(p).filter(F => F.n.clone().transformDirection(M).y < -0.99 && Math.abs((F.holes[0] || new V()).clone().applyMatrix4(M).y - box.min.y) < 0.05).map(F => F.holes.length)); };
+  add.sort((a, b) => str(a) - str(b) || flat(b) - flat(a) || P.isHardware(a.kind) - P.isHardware(b.kind));
+  takeNew(add, { name: d.name, whole: true, newGroups: [{ id: gid, name: groupName(d.name), src: did, ver: d.updated }], again: () => startInsert(did) });
 }
 const mat = p => new THREE.Matrix4().compose(new V(...p.pos), new THREE.Quaternion(...p.quat), new V(1, 1, 1));
 // Copy a design's parts in, moved by G, as component gid.
@@ -2211,14 +2209,6 @@ function instantiate(data, G, gid) {
     if (n.kind === 'string') n.params.anchors = n.params.anchors.map(a => ({ ...a, partId: map.get(String(a.partId)) ?? a.partId }));
     return n;
   });
-}
-function insertCommit(keep) {
-  const { did, data, o } = place.comp, d = PR.design(did);
-  const G = new THREE.Matrix4().compose(place.pose.pos, place.pose.quat, new V(1, 1, 1)).multiply(new THREE.Matrix4().makeTranslation(-o.x, -o.y, -o.z));
-  const gid = uid(), add = instantiate(data, G, gid), ids = add.map(p => p.id);
-  act(() => { parts.push(...add); groups.push({ id: gid, name: groupName(d.name), src: did, ver: d.updated }); });
-  if (!keep) { cancelModes(); select(ids); }
-  afterDrop(ids, `Added ${d.name}. `);
 }
 function updateGroups(list) {
   list = list.filter(G => PR.design(G.src)); if (!list.length) return;
@@ -2301,12 +2291,12 @@ $('#upbar').onclick = e => { if (e.target.closest('[data-up]')) updateGroups(gro
 // A small picture of the design for the home screen and the library.
 function snapThumb() {
   if (!curD || canvas.width < 20) return;
-  const vis = parts.filter(p => !p.hidden && p.kind !== 'string' && p.id !== TMP); if (!vis.length) { PR.setThumb(curD, ''); return; }
+  const vis = parts.filter(p => !p.hidden && p.kind !== 'string' && !isHeld(p)); if (!vis.length) { PR.setThumb(curD, ''); return; }
   const box = new THREE.Box3(); for (const p of vis) { const m = meshes.get(p.id); if (m) box.expandByObject(m); }
   const W = 320, H = 200, sw = canvas.width, sh = canvas.height; let cw = sw, ch = sw * H / W; if (ch > sh) { ch = sh; cw = sh * W / H; }
   const c = new THREE.PerspectiveCamera(30, sw / sh, 0.1, 3000), ctr = box.getCenter(new V()), rad = Math.max(1, box.getSize(new V()).length() / 2);
   c.position.copy(ctr).add(new V(1, 0.75, 1.25).normalize().multiplyScalar(rad / Math.sin(THREE.MathUtils.degToRad(15)) * sh / ch * 0.95)); c.lookAt(ctr);
-  const hide = [grid1, grid2, overlay, feaG, tc, pivot, prevG, place?.ghost, boltPrev].filter(o => o?.visible); hide.forEach(o => o.visible = false);   // restored below
+  const hide = [grid1, grid2, overlay, feaG, tc, pivot, prevG, boltPrev].filter(o => o?.visible); hide.forEach(o => o.visible = false);   // restored below
   renderer.render(scene, c);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
   const gr = g.createRadialGradient(W / 2, H * 0.4, 10, W / 2, H / 2, W * 0.7); gr.addColorStop(0, '#3a3e46'); gr.addColorStop(1, '#202226'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
@@ -2416,4 +2406,4 @@ setTimeout(makeThumbs, 50);
   for (let i = 0; i < rest.length; i += 8) { const b = rest.slice(i, i + 8); await Promise.all(b.map(get)); makeThumbs(b.map(idx)); }
   sync();
 })();
-window.__vexsim = { fourbar: () => CMDS.fourbar(), CMDS, orbit, holeG, get drive() { return driveUI; }, setMode: m => setMode(m), get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO, get groups() { return groups; }, get sel() { return sel; }, PR, hdlG, get place() { return place; }, get grab() { return grab; }, changed: () => changed(), afterDrop: (ids) => afterDrop(ids), seatSel: ids => seatSel(ids) };
+window.__vexsim = { fourbar: () => CMDS.fourbar(), CMDS, orbit, holeG, get drive() { return driveUI; }, setMode: m => setMode(m), get parts() { return parts; }, get cam() { return cam; }, meshes, runStress, get fea() { return fea; }, select, A, items, MO, get groups() { return groups; }, get sel() { return sel; }, PR, hdlG, get hold() { return hold; }, S, AS, linksNow, targetAt: e => targetAt(e), changed: () => changed(), afterDrop: (ids) => afterDrop(ids), seatSel: ids => seatSel(ids) };

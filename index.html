@@ -106,7 +106,7 @@
     </div>
     <div class="pane" id="pane-lib">
       <input id="libq" type="search" placeholder="Search parts (Shift+A)" aria-label="Search parts">
-      <p class="hint">Click a part, then click where it goes. Space searches by name anywhere.</p>
+      <p class="hint">Click a part or drag it out. Space finds one by name.</p>
       <div id="lib"></div>
     </div>
     <div class="pane" id="pane-outl" hidden><div id="outl"></div></div>
@@ -118,19 +118,15 @@
     <button class="ptgl" id="pt-left" title="Show or hide the library (\ hides both panels)" aria-label="Toggle library panel"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
     <button class="ptgl" id="pt-right" title="Show or hide the properties panel (\ hides both panels)" aria-label="Toggle properties panel"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
     <div id="tools" class="toolbox" role="toolbar" aria-label="Tools">
-      <button data-tool="select" title="Select (Q)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z"/></svg><span>Select</span></button>
-      <button data-tool="move" title="Move (W or G)"><svg viewBox="0 0 24 24"><path d="M12 2l3 4h-2v5h5V9l4 3-4 3v-2h-5v5h2l-3 4-3-4h2v-5H6v2l-4-3 4-3v2h5V6H9z"/></svg><span>Move</span></button>
-      <button data-tool="rotate" title="Rotate (E or R)"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 8 8h-2.5A5.5 5.5 0 1 1 12 6.5V9l4-3.5L12 2z"/></svg><span>Rotate</span></button>
+      <button data-tool="select" title="Select and drag parts (Q)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z"/></svg><span>Select</span></button>
+      <button data-tool="move" title="Exact move: arrows, then E for rings (W)"><svg viewBox="0 0 24 24"><path d="M12 2l3 4h-2v5h5V9l4 3-4 3v-2h-5v5h2l-3 4-3-4h2v-5H6v2l-4-3 4-3v2h5V6H9z"/></svg><span>Move</span></button>
       <i class="sep"></i>
-      <button data-tool="bolt" title="Bolt: click a hole to fit a screw and nut (B)"><svg viewBox="0 0 24 24"><path d="M7 2h10v4H7zM10 6h4v16h-4z"/><path d="M8 10h8M8 14h8M8 18h8" stroke="currentColor" stroke-width="1.4"/></svg><span>Bolt</span></button>
-      <button data-tool="pivot" title="Pivot bolt: a shoulder screw the parts turn about (V)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 2v4M12 18v4M4 12h-2M22 12h-2" stroke="currentColor" stroke-width="2"/><path d="M5 19l3-3M16 8l3-3" stroke="currentColor" stroke-width="2"/></svg><span>Pivot</span></button>
-      <button data-act="autobolt" title="Snap the selection flush and bolt every overlap (Shift+B)"><svg viewBox="0 0 24 24"><path d="M2 8h20v3H2zM2 13h20v3H2z"/><path d="M6 5h3v14H6zM15 5h3v14h-3z" fill="#fff"/></svg><span>Auto-bolt</span></button>
+      <button data-tool="mate" title="Connect: click a hole on one part, then the hole it goes to (J)"><svg viewBox="0 0 24 24"><path d="M3 14h8v6H3zM13 4h8v6h-8z"/><path d="M11 17h3a3 3 0 0 0 3-3v-4" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Connect</span></button>
+      <button data-tool="bolt" title="Bolt: click a hole to fit a screw and nut (B), or a pivot (V)"><svg viewBox="0 0 24 24"><path d="M7 2h10v4H7zM10 6h4v16h-4z"/><path d="M8 10h8M8 14h8M8 18h8" stroke="currentColor" stroke-width="1.4"/></svg><span>Bolt</span></button>
       <button data-tool="sketch" title="Sketch polycarbonate (P)"><svg viewBox="0 0 24 24"><path d="M4 18l4-12 8 3 4 9z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="4" cy="18" r="2"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="9" r="2"/><circle cx="20" cy="18" r="2"/></svg><span>Plastic</span></button>
       <button data-tool="string" title="String: run rope or rubber bands between points (S)"><svg viewBox="0 0 24 24"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M5 18C9 8 14 16 19 6" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>String</span></button>
       <i class="sep"></i>
-      <button data-tool="mate" title="Joint: snap one face onto another (J)"><svg viewBox="0 0 24 24"><path d="M3 14h8v6H3zM13 4h8v6h-8z"/><path d="M11 17h3a3 3 0 0 0 3-3v-4" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Joint</span></button>
       <button data-tool="measure" title="Measure (M)"><svg viewBox="0 0 24 24"><path d="M2 15l13-13 7 7L9 22zM6 13l2 2M9 10l2 2M12 7l2 2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span>Measure</span></button>
-      <button data-tool="load" title="Add a force for stress analysis (L)"><svg viewBox="0 0 24 24"><path d="M11 2h2v12h4l-5 7-5-7h4z"/></svg><span>Force</span></button>
       <i class="sep"></i>
       <button data-act="motion" title="Test motion: turn a motor and watch what moves"><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg><span>Motion</span></button>
     </div>
@@ -143,15 +139,17 @@
       <button data-view="wire" title="Wireframe (Z)">Wire</button>
       <button data-view="frame" title="Frame selection (F)">Fit</button>
     </div>
-    <div id="snapbox" class="toolbox row">
-      <label>Snap <select id="snapT"><option value="0.5">0.5"</option><option value="0.25">0.25"</option><option value="1">1"</option><option value="0">Off</option></select></label>
-      <label><select id="snapR"><option value="15">15°</option><option value="45">45°</option><option value="90">90°</option><option value="0">Free</option></select></label>
-      <label><select id="space"><option value="world">World</option><option value="local">Local</option></select></label>
-      <label class="chk2" title="A part dropped into another moves out to sit flush on it, with the holes lined up."><input type="checkbox" id="autoS" checked> Snap to fit</label>
-      <label class="chk2" title="Bolt parts together as soon as their holes overlap. One shared hole makes a pivot."><input type="checkbox" id="autoB" checked> Auto-bolt</label>
+    <div id="dock">
+      <div id="ctx" class="toolbox row" role="toolbar" aria-label="Actions for the selected part" hidden></div>
+      <div id="mvopts" class="toolbox row" hidden>
+        <label>Step <select id="snapT"><option value="0.5">0.5"</option><option value="0.25">0.25"</option><option value="1">1"</option><option value="0">Free</option></select></label>
+        <label>Angle <select id="snapR"><option value="15">15°</option><option value="45">45°</option><option value="90">90°</option><option value="0">Free</option></select></label>
+        <label>Along <select id="space"><option value="world">World</option><option value="local">Part</option></select></label>
+      </div>
+      <div id="hint"></div>
     </div>
+    <div id="marquee" hidden></div>
     <div id="quick" hidden><input id="qk" placeholder="Add a part: type a name, Enter to place" autocomplete="off" spellcheck="false"><div id="qlist"></div></div>
-    <div id="hint" class="hud"></div>
     <div id="drivehud" hidden aria-live="polite"></div>
     <div id="legend" class="hud" hidden>
       <div class="lg-bar"></div>
@@ -162,8 +160,8 @@
     <div id="szlabel" class="tag3d sz" hidden></div>
     <div id="empty" hidden>
       <h2>Start building</h2>
-      <p>Pick a part in the library and click where it goes. Lay parts on each other: when their holes line up they bolt together, and a single shared hole becomes a pivot.</p>
-      <p>Built a drivetrain or a lift in its own part design? Drop it in from <b>From this project</b> at the top of the library (I).</p>
+      <p>Pick a part in the library, or press <b>C</b> for a C-channel, and click to put it down. The next part jumps to its holes and bolts on.</p>
+      <p>Drag any part to move it. <b>R</b> turns it, <b>T</b> tips it onto its next side.</p>
       <div class="btns"><button class="btn pri" data-cmd="insert">Insert a part</button><button class="btn" data-cmd="home">Back to projects</button></div>
     </div>
     <div id="upbar" hidden></div>
@@ -228,7 +226,10 @@
     </div>
   </section>
 
-  <footer id="status"></footer>
+  <footer id="foot"><div id="status"></div>
+    <label class="chk2" title="Parts jump to holes and shafts. Hold Alt to turn this off for a moment."><input type="checkbox" id="autoS" checked> Snap to holes</label>
+    <label class="chk2" title="Screws go in wherever holes line up. One shared hole makes a pivot."><input type="checkbox" id="autoB" checked> Auto-bolt</label>
+  </footer>
 </div>
 
 <div id="modal" hidden>

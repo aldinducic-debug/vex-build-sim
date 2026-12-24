@@ -456,6 +456,7 @@ export const isHardware = k => ['screw', 'nut', 'collar'].includes(k);
 export function holePlates(part) {
   const K = KINDS[part.kind], p = part.params;
   if (K.holes) { const [x0, x1] = K.extent(p); return K.rects(p).filter(r => r[4]).map(([y0, y1, z0, z1, thin]) => ({ axis: thin, b: { x: [x0, x1], y: [y0, y1], z: [z0, z1] } })); }
+  if (part.kind === 'bearing') return [{ axis: 'z', b: { x: [-0.25, 1.25], y: [-0.25, 0.25], z: [0, 0.125] } }];
   if (part.kind === 'plastic') { const xs = p.pts.map(q => q[0]), ys = p.pts.map(q => q[1]); return [{ axis: 'z', b: { x: [Math.min(...xs), Math.max(...xs)], y: [Math.min(...ys), Math.max(...ys)], z: [0, p.t] }, poly: p.pts }]; }
   return [];
 }
